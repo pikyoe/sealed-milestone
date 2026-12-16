@@ -1,0 +1,253 @@
+#![cfg(test)]
+use super::*;
+use soroban_sdk::{
+    testutils::{Address as _, Ledger},
+    token, Address, BytesN, Env,
+};
+
+struct Fixture {
+    env: Env,
+    client: SealedMilestoneClient<'static>,
+    token_id: Address,
+    buyer: Address,
+    seller: Address,
+    arbiter: Address,
+}
+
+fn setup() -> Fixture {
+    let env = Env::default();
+    env.mock_all_auths();
+    env.ledger().with_mut(|l| l.timestamp = 1_000_000);
+    let contract_id = env.register(SealedMilestone, ());
+    let client = SealedMilestoneClient::new(&env, &contract_id);
+    let admin = Address::generate(&env);
+    let token_id = env.register_stellar_asset_contract_v2(admin).address();
+    let buyer = Address::generate(&env);
+    let seller = Address::generate(&env);
+    let arbiter = Address::generate(&env);
+    token::StellarAssetClient::new(&env, &token_id).mint(&buyer, &10_000);
+    Fixture { env, client, token_id, buyer, seller, arbiter }
+}
+
+impl Fixture {
+    fn create(&self, amount: i128) -> u64 {
+        self.client.create(
+            &self.seller,
+            &self.buyer,
+            &self.arbiter,
+            &self.token_id,
+            &amount,
+            &BytesN::from_array(&self.env, &[7u8; 32]),
+            &BytesN::from_array(&self.env, &[9u8; 32]),
+            &1_003_600, // fund within 1h
+            &1_086_400, // reveal within 1d
+            &3_600,     // 1h review window
+        )
+    }
+    fn balance(&self, who: &Address) -> i128 {
+        token::TokenClient::new(&self.env, &self.token_id).balance(who)
+    }
+    fn advance(&self, secs: u64) {
+        self.env.ledger().with_mut(|l| l.timestamp += secs);
+    }
+    fn reveal(&self, id: u64) {
+        self.client
+            .reveal(&id, &BytesN::from_array(&self.env, &[3u8; 32]));
+    }
+}
+
+#[test]
+fn happy_path_accept_releases_to_seller() {
+    let f = setup();
+    let id = f.create(1_000);
+    assert_eq!(f.client.get(&id).status, Status::Proposed);
+    f.client.fund(&id);
+    assert_eq!(f.balance(&f.buyer), 9_000);
+    f.reveal(id);
+    assert_eq!(f.client.get(&id).status, Status::Revealed);
+    f.client.accept(&id);
+    assert_eq!(f.client.get(&id).status, Status::Released);
+    assert_eq!(f.balance(&f.seller), 1_000);
+}
+
+#[test]
+fn buyer_ghosting_auto_releases_after_review_window() {
+    let f = setup();
+    let id = f.create(500);
+    f.client.fund(&id);
+    f.reveal(id);
+    // Too early: timeout must refuse.
+    assert_eq!(
+        f.client.try_claim_timeout(&id),
+        Err(Ok(Error::DeadlineNotReached))
+    );
+    f.advance(3_601);
+    assert_eq!(f.client.claim_timeout(&id), Status::Released);
+    assert_eq!(f.balance(&f.seller), 500);
+}
+
+#[test]
+fn seller_never_reveals_refunds_buyer() {
+    let f = setup();
+    let id = f.create(700);
+    f.client.fund(&id);
+    f.advance(86_401);
+    assert_eq!(f.client.claim_timeout(&id), Status::Refunded);
+    assert_eq!(f.balance(&f.buyer), 10_000);
+    assert_eq!(f.balance(&f.seller), 0);
+}
+
+#[test]
+fn dispute_split_pays_both_sides_exactly() {
+    let f = setup();
+    let id = f.create(1_001);
+    f.client.fund(&id);
+    f.reveal(id);
+    f.client
+        .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
+    f.client.resolve(&id, &7_500); // 75% seller
+    assert_eq!(f.client.get(&id).status, Status::Split);
+    assert_eq!(f.balance(&f.seller), 750); // floor(1001*0.75)
+    assert_eq!(f.balance(&f.buyer), 10_000 - 1_001 + 251);
+}
+
+#[test]
+fn dispute_full_refund_and_full_release() {
+    let f = setup();
+    let a = f.create(100);
+    f.client.fund(&a);
+    f.reveal(a);
+    f.client.dispute(&a, &BytesN::from_array(&f.env, &[1u8; 32]));
+    f.client.resolve(&a, &0);
+    assert_eq!(f.client.get(&a).status, Status::Refunded);
+
+    let b = f.create(100);
+    f.client.fund(&b);
+    f.reveal(b);
+    f.client.dispute(&b, &BytesN::from_array(&f.env, &[1u8; 32]));
+    f.client.resolve(&b, &10_000);
+    assert_eq!(f.client.get(&b).status, Status::Released);
+    assert_eq!(f.balance(&f.seller), 100);
+}
+
+#[test]
+fn cancel_before_funding_and_not_after() {
+    let f = setup();
+    let id = f.create(100);
+    f.client.cancel(&id, &f.seller);
+    assert_eq!(f.client.get(&id).status, Status::Cancelled);
+    assert_eq!(f.client.try_fund(&id), Err(Ok(Error::WrongStatus)));
+
+    let id2 = f.create(100);
+    f.client.fund(&id2);
+    assert_eq!(
+        f.client.try_cancel(&id2, &f.buyer),
+        Err(Ok(Error::WrongStatus))
+    );
+}
+
+#[test]
+fn invalid_creation_is_rejected() {
+    let f = setup();
+    let h = BytesN::from_array(&f.env, &[7u8; 32]);
+    // buyer == seller
+    assert_eq!(
+        f.client.try_create(
+            &f.seller, &f.seller, &f.arbiter, &f.token_id, &100, &h, &h,
+            &1_003_600, &1_086_400, &3_600,
+        ),
+        Err(Ok(Error::InvalidParties))
+    );
+    // zero amount
+    assert_eq!(
+        f.client.try_create(
+            &f.seller, &f.buyer, &f.arbiter, &f.token_id, &0, &h, &h,
+            &1_003_600, &1_086_400, &3_600,
+        ),
+        Err(Ok(Error::InvalidAmount))
+    );
+    // reveal deadline before fund deadline
+    assert_eq!(
+        f.client.try_create(
+            &f.seller, &f.buyer, &f.arbiter, &f.token_id, &100, &h, &h,
+            &1_086_400, &1_003_600, &3_600,
+        ),
+        Err(Ok(Error::InvalidDeadlines))
+    );
+}
+
+#[test]
+fn double_settlement_is_impossible() {
+    let f = setup();
+    let id = f.create(100);
+    f.client.fund(&id);
+    f.reveal(id);
+    f.client.accept(&id);
+    assert_eq!(f.client.try_accept(&id), Err(Ok(Error::WrongStatus)));
+    assert_eq!(
+        f.client.try_claim_timeout(&id),
+        Err(Ok(Error::WrongStatus))
+    );
+    assert_eq!(f.balance(&f.seller), 100);
+}
+
+#[test]
+fn late_fund_and_late_reveal_are_rejected() {
+    let f = setup();
+    let id = f.create(100);
+    f.advance(3_601);
+    assert_eq!(f.client.try_fund(&id), Err(Ok(Error::DeadlinePassed)));
+
+    let f2 = setup();
+    let id2 = f2.create(100);
+    f2.client.fund(&id2);
+    f2.advance(86_401);
+    assert_eq!(
+        f2.client
+            .try_reveal(&id2, &BytesN::from_array(&f2.env, &[3u8; 32])),
+        Err(Ok(Error::DeadlinePassed))
+    );
+}
+
+#[test]
+fn dispute_after_review_window_is_rejected() {
+    let f = setup();
+    let id = f.create(100);
+    f.client.fund(&id);
+    f.reveal(id);
+    f.advance(3_601);
+    assert_eq!(
+        f.client
+            .try_dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32])),
+        Err(Ok(Error::DeadlinePassed))
+    );
+    // ...and the seller can now claim via timeout.
+    assert_eq!(f.client.claim_timeout(&id), Status::Released);
+}
+
+#[test]
+fn conservation_across_many_escrows() {
+    let f = setup();
+    let mut ids = [0u64; 5];
+    for (i, id) in ids.iter_mut().enumerate() {
+        *id = f.create(100 * (i as i128 + 1));
+        f.client.fund(id);
+    }
+    // 100 accept, 200 ghost-release, 300 dispute-split 50%, 400 no-reveal
+    // refund, 500 left revealed then accepted.
+    f.reveal(ids[0]);
+    f.client.accept(&ids[0]);
+    f.reveal(ids[1]);
+    f.reveal(ids[2]);
+    f.client
+        .dispute(&ids[2], &BytesN::from_array(&f.env, &[5u8; 32]));
+    f.client.resolve(&ids[2], &5_000);
+    f.reveal(ids[4]);
+    f.advance(86_401);
+    assert_eq!(f.client.claim_timeout(&ids[1]), Status::Released);
+    assert_eq!(f.client.claim_timeout(&ids[3]), Status::Refunded);
+    assert_eq!(f.client.claim_timeout(&ids[4]), Status::Released);
+    // Every stroop accounted for: buyer + seller == initial mint.
+    assert_eq!(f.balance(&f.buyer) + f.balance(&f.seller), 10_000);
+    assert_eq!(f.balance(&f.seller), 100 + 200 + 150 + 500);
+}
