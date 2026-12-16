@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SealedMilestone — escrow for confidential deliverables on Stellar</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 880px; padding: 0 1rem; line-height: 1.55; color: #14161a; }
+  h1 { font-size: 1.9rem; margin-bottom: .2rem; }
+  .tag { color: #555; margin-top: 0; }
+  code { background: #f0f0f3; padding: .1em .35em; border-radius: 4px; word-break: break-all; }
+  section { border: 1px solid #ddd; border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
+  button { padding: .5rem 1rem; border-radius: 8px; border: 1px solid #333; background: #14161a; color: #fff; cursor: pointer; }
+  textarea { width: 100%; min-height: 90px; }
+  .hash { font-family: ui-monospace, monospace; font-size: .85em; word-break: break-all; }
+  a { color: #0b5cad; }
+</style>
+</head>
+<body>
+<h1>SealedMilestone</h1>
+<p class="tag">Escrow for confidential digital deliverables on Stellar.
+Commit the hash, fund the escrow, reveal the sealed bundle — silence
+releases or refunds automatically.</p>
+
+<section>
+  <h2>How it works</h2>
+  <ol>
+    <li><b>Commit</b> — seller hashes the deliverable (SHA-256) and creates the escrow. Nothing is shown yet.</li>
+    <li><b>Fund</b> — buyer locks XLM/USDC in the Soroban contract.</li>
+    <li><b>Reveal</b> — seller delivers an X25519+AES-GCM sealed bundle; its hash is recorded on-chain.</li>
+    <li><b>Accept / dispute</b> — buyer opens the bundle, verifies it hashes to the commitment, then accepts or disputes.</li>
+    <li><b>Timeout</b> — buyer ghosts → seller is paid. Seller never reveals → buyer is refunded. Arbiter only splits disputes.</li>
+  </ol>
+</section>
+
+<section>
+  <h2>Try the commitment step</h2>
+  <p>Paste a deliverable; this computes the SHA-256 commitment that would be
+  recorded on-chain. Runs locally, nothing is uploaded.</p>
+  <textarea id="doc" placeholder="Paste report text…"></textarea>
+  <p><button id="hashBtn">Compute commitment</button></p>
+  <p class="hash" id="out"></p>
+</section>
+
+<section>
+  <h2>Testnet proof</h2>
+  <p id="proof">Loading proof.json…</p>
+</section>
+
+<script>
+document.getElementById('hashBtn').onclick = async () => {
+  const text = document.getElementById('doc').value;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+  document.getElementById('out').textContent = 'commitment: ' + hex;
+};
+fetch('../proof.json').then(r => r.json()).then(p => {
+  const el = document.getElementById('proof');
+  let html = `<p>Contract: <code>${p.contractId}</code> (Stellar testnet)</p>`;
+  for (const s of p.scenarios) {
+    html += `<h3>${s.name} — escrow #${s.escrowId}, ${s.amountXlm} XLM → ${JSON.stringify(s.finalStatus)}</h3><ul>`;
+    for (const [k, v] of Object.entries(s.txs)) {
+      html += `<li>${k}: <a href="https://stellar.expert/explorer/testnet/tx/${v}">${v.slice(0, 16)}…</a></li>`;
+    }
+    html += '</ul>';
+  }
+  el.innerHTML = html;
+}).catch(() => {
+  document.getElementById('proof').textContent =
+    'proof.json not found next to this page — see the repository root.';
+});
+</script>
+</body>
+</html>
