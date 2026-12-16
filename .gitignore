@@ -1,0 +1,5 @@
+node_modules/
+target/
+.secrets.json
+bundle.json
+*.out
