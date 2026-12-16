@@ -1,0 +1,8 @@
+{
+  "network": "testnet",
+  "contractId": "CBI3DU7JNQI74T3IH5LAICLZCX4Z6FSSRSIA7QOY46G3VNBSHOLLYMZT",
+  "deployer": "GBHBRZCKKZ6GY6T5CFAY5IOHE3AV4GKWJNJX5JTLBSM3BK2FKLYICGTZ",
+  "wasmSha256": "d07c4ea2fdecc8b2cdf9cf7a642fe37df3f119646da02695bcdb9ee12d0fdc8b",
+  "uploadTx": "457dbfccaddec832826096f7fc5beb4ac9c37fd3d64cbb55f8d388307fdbf100",
+  "deployTx": "bdde41935bc2dd9169c8bc128edafcbdfa39d557479d749f2507b33a629494cf"
+}
