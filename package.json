@@ -1,0 +1,18 @@
+{
+  "name": "sealed-milestone",
+  "version": "0.1.0",
+  "description": "Escrow for confidential digital deliverables on Stellar: commit the hash, fund, reveal a sealed bundle, auto-release/refund on silence",
+  "scripts": {
+    "test": "node --test",
+    "demo": "node src/demo.mjs",
+    "cli": "node src/cli.mjs",
+    "deploy": "node src/deploy.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  }
+}
