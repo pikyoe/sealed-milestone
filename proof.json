@@ -1,0 +1,50 @@
+{
+  "contractId": "CBI3DU7JNQI74T3IH5LAICLZCX4Z6FSSRSIA7QOY46G3VNBSHOLLYMZT",
+  "network": "testnet",
+  "scenarios": [
+    {
+      "name": "happy-path",
+      "escrowId": 0,
+      "amountXlm": 5,
+      "txs": {
+        "create": "b87f9baca9c6eec282e1c9887fee9dd2341cacabcc3443d81d0fff1a659e312c",
+        "fund": "400516c5407851eacfcc71f7a9db8cf9b04394e35a5c6a0b365b9de71c822b7b",
+        "reveal": "69ff8baf9089b006216ca5a501e3d393415489bdae5d4664608523fad43d6151",
+        "accept": "31bc0b824e07b55f5cdb4f1479cb663395002bece9b8326046f91ac2be56a0b0"
+      },
+      "finalStatus": "Released"
+    },
+    {
+      "name": "buyer-ghosting-auto-release",
+      "escrowId": 1,
+      "amountXlm": 3,
+      "txs": {
+        "create": "1a0dacba9264287a8c5a737e00160b20dabe6d3457ca318fc2a84e7475e3bd35",
+        "fund": "a67c9c310f7db042912bb150f90f6c56277beecaba77346b6dc6face9cf9c731",
+        "reveal": "4070d9d6f4ff9ad061d90a48e21ad5a01c471b441d4070689a8202fda5c74cc7",
+        "claimTimeout": "3d5145c44a97edf6a98c26996708132e518e35e63f117b4479b60571c8f045c5"
+      },
+      "finalStatus": "Released"
+    },
+    {
+      "name": "dispute-split-75-25",
+      "escrowId": 2,
+      "amountXlm": 4,
+      "txs": {
+        "create": "c0d71d458619179d30392699a2120f659bab81aa185443a9fcc6e23bd707f7a5",
+        "fund": "dbe9b6800fe24b59b7bc66c5d202b37a114cb7d230904cb291b2d69b17449b80",
+        "reveal": "6ec9537971a4d0b6b05c0d478bd755c2d9e2dd40b035c0538203c0e1c22e602e",
+        "dispute": "1f4f2cf176d774971958c0f1931e086a3d596b179f1b334d9a15000b9ee5f76c",
+        "resolve": "103c6a318890462db09b1acc388ae587e9d022518776c52b2cc00137916636fd"
+      },
+      "finalStatus": "Split"
+    }
+  ],
+  "parties": {
+    "seller": "GBLHNTJS4A7B5U6MTKTHFQ5X4HNR73XXFFAV3PSCUQSTAHFAUS5UP6XB",
+    "buyer": "GC54BUCWIOAIFLOLEPBMMSA4UNYOXEYZOLUHEHTFZTUTH67NXSAZVLXC",
+    "arbiter": "GBWG3HVAJBJV56QZ4MZSHCQWTEOJTNKMQS5GKWJXC37PNWKIPWE7BHGO"
+  },
+  "commitment": "74fe0b01b1d8d783b42809432985c99ec7a86f8edcf578ef0fba46deaa854416",
+  "bundleHash": "cc08e77a3f2e7d6c474afc944bc43dd4fc700311f4d7102481f3091ae2357a7b"
+}
