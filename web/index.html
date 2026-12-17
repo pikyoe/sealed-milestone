@@ -3,72 +3,655 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="SealedMilestone — escrow for confidential digital deliverables on Stellar. Commit the hash, fund the escrow, reveal a sealed bundle; silence releases or refunds automatically.">
+<meta name="color-scheme" content="light dark">
 <title>SealedMilestone — escrow for confidential deliverables on Stellar</title>
 <style>
-  body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 880px; padding: 0 1rem; line-height: 1.55; color: #14161a; }
-  h1 { font-size: 1.9rem; margin-bottom: .2rem; }
-  .tag { color: #555; margin-top: 0; }
-  code { background: #f0f0f3; padding: .1em .35em; border-radius: 4px; word-break: break-all; }
-  section { border: 1px solid #ddd; border-radius: 10px; padding: 1rem 1.2rem; margin: 1rem 0; }
-  button { padding: .5rem 1rem; border-radius: 8px; border: 1px solid #333; background: #14161a; color: #fff; cursor: pointer; }
-  textarea { width: 100%; min-height: 90px; }
-  .hash { font-family: ui-monospace, monospace; font-size: .85em; word-break: break-all; }
-  a { color: #0b5cad; }
+  :root{
+    --bg:#f6f7f9; --surface:#ffffff; --surface-2:#eef1f6; --ink:#14181f;
+    --muted:#4c5566; --line:#d8dee8; --accent:#0b5cad; --accent-ink:#ffffff;
+    --accent-soft:#e3eefb; --ok:#146c2e; --ok-bg:#e2f3e6; --warn:#8a5a00;
+    --warn-bg:#fdf0d3; --bad:#b3261e; --bad-bg:#fbe7e5; --code-bg:#eef1f6;
+    --shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.06);
+    --radius:14px;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --bg:#0d1117; --surface:#151b24; --surface-2:#1c2531; --ink:#e8edf4;
+      --muted:#a7b2c2; --line:#2b3646; --accent:#5aa9e6; --accent-ink:#08131f;
+      --accent-soft:#17304a; --ok:#6fd68c; --ok-bg:#14301d; --warn:#f2c14e;
+      --warn-bg:#3a2d0c; --bad:#ff9d97; --bad-bg:#3d1714; --code-bg:#1c2531;
+      --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0d1117; --surface:#151b24; --surface-2:#1c2531; --ink:#e8edf4;
+    --muted:#a7b2c2; --line:#2b3646; --accent:#5aa9e6; --accent-ink:#08131f;
+    --accent-soft:#17304a; --ok:#6fd68c; --ok-bg:#14301d; --warn:#f2c14e;
+    --warn-bg:#3a2d0c; --bad:#ff9d97; --bad-bg:#3d1714; --code-bg:#1c2531;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  a{color:var(--accent)}
+  a:hover{text-decoration-thickness:2px}
+  :focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:4px}
+  .skip{position:absolute;left:-9999px;top:0;background:var(--surface);color:var(--ink);padding:.6rem 1rem;z-index:10}
+  .skip:focus{left:.5rem;top:.5rem}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 1.25rem}
+  code,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  code{background:var(--code-bg);padding:.1em .35em;border-radius:5px;font-size:.92em;overflow-wrap:anywhere}
+
+  header.site{
+    position:sticky;top:0;z-index:5;background:var(--bg);
+    border-bottom:1px solid var(--line);
+  }
+  .site-bar{display:flex;align-items:center;gap:1rem;padding:.7rem 0;flex-wrap:wrap}
+  .brand{font-weight:700;color:var(--ink);text-decoration:none;letter-spacing:-.01em}
+  .brand .seal{color:var(--accent)}
+  nav.main{margin-left:auto;display:flex;gap:1.1rem;flex-wrap:wrap;align-items:center}
+  nav.main a{color:var(--muted);text-decoration:none;font-size:.95rem}
+  nav.main a:hover{color:var(--ink)}
+  .theme-btn{
+    background:var(--surface);color:var(--ink);border:1px solid var(--line);
+    border-radius:999px;padding:.35rem .8rem;cursor:pointer;font:inherit;font-size:.9rem;
+  }
+  .theme-btn:hover{border-color:var(--accent)}
+
+  .hero{padding:3.2rem 0 2.2rem}
+  .eyebrow{
+    display:inline-block;font-size:.82rem;font-weight:600;letter-spacing:.06em;
+    text-transform:uppercase;color:var(--accent);background:var(--accent-soft);
+    padding:.25rem .7rem;border-radius:999px;margin:0 0 1rem;
+  }
+  h1{font-size:clamp(2.1rem,5.5vw,3.4rem);line-height:1.08;margin:0 0 .8rem;letter-spacing:-.02em}
+  .tagline{font-size:clamp(1.1rem,2.6vw,1.35rem);color:var(--muted);max-width:44rem;margin:0 0 1.6rem}
+  .tagline strong{color:var(--ink)}
+  .problem{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1rem;margin:0 0 1.8rem;max-width:52rem}
+  .problem .card{margin:0}
+  .problem h2{font-size:1rem;margin:0 0 .35rem}
+  .problem p{margin:0;color:var(--muted)}
+  .cta{display:flex;gap:.8rem;flex-wrap:wrap}
+  .btn{
+    display:inline-block;padding:.7rem 1.3rem;border-radius:10px;font-weight:600;
+    text-decoration:none;border:1px solid var(--accent);cursor:pointer;font:inherit;
+  }
+  .btn.primary{background:var(--accent);color:var(--accent-ink)}
+  .btn.ghost{background:transparent;color:var(--accent)}
+  .btn:hover{filter:brightness(1.08)}
+  .stats{display:flex;gap:2.2rem;flex-wrap:wrap;margin-top:2.2rem;padding-top:1.4rem;border-top:1px solid var(--line)}
+  .stat b{display:block;font-size:1.5rem;letter-spacing:-.01em}
+  .stat span{color:var(--muted);font-size:.9rem}
+
+  section{padding:2.4rem 0}
+  section>h2, .section-head h2{font-size:clamp(1.5rem,3.5vw,2rem);margin:0 0 .5rem;letter-spacing:-.015em}
+  .lede{color:var(--muted);max-width:46rem;margin:0 0 1.6rem}
+  .card{
+    background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+    padding:1.2rem 1.3rem;box-shadow:var(--shadow);
+  }
+
+  .flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:1rem;counter-reset:step;margin:0;padding:0;list-style:none}
+  .flow li{position:relative}
+  .flow .num{
+    display:inline-flex;align-items:center;justify-content:center;width:2rem;height:2rem;
+    border-radius:50%;background:var(--accent);color:var(--accent-ink);font-weight:700;margin-bottom:.6rem;
+  }
+  .flow h3{margin:0 0 .35rem;font-size:1.05rem}
+  .flow p{margin:0;color:var(--muted);font-size:.95rem}
+  .state-machine{margin-top:1.2rem}
+  .state-machine h3{margin:0 0 .6rem;font-size:1rem}
+  .states{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;font-size:.92rem}
+  .state{background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:.2rem .7rem;font-weight:600}
+  .state.terminal{background:var(--ok-bg);color:var(--ok);border-color:transparent}
+  .arrow{color:var(--muted)}
+  .state-note{color:var(--muted);font-size:.93rem;margin:.8rem 0 0}
+
+  .calc{display:grid;grid-template-columns:1fr;gap:1.2rem}
+  @media (min-width:860px){.calc{grid-template-columns:1.15fr .85fr}}
+  label{font-weight:600;display:block;margin-bottom:.4rem}
+  textarea,input[type="text"]{
+    width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);
+    border-radius:10px;padding:.75rem .85rem;font:inherit;
+  }
+  textarea{min-height:190px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92rem;line-height:1.5}
+  input[type="text"]{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.88rem}
+  .row{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center;margin-top:.8rem}
+  .hint{color:var(--muted);font-size:.92rem}
+  .hash-out{
+    background:var(--code-bg);border:1px solid var(--line);border-radius:10px;
+    padding:.8rem .9rem;overflow-wrap:anywhere;font-size:.9rem;min-height:3.2rem;
+  }
+  .verdict{font-weight:700;padding:.55rem .85rem;border-radius:10px;margin-top:.8rem;display:none}
+  .verdict.match{display:block;background:var(--ok-bg);color:var(--ok)}
+  .verdict.mismatch{display:block;background:var(--bad-bg);color:var(--bad)}
+  .verdict.neutral{display:block;background:var(--surface-2);color:var(--muted)}
+
+  .proof-meta{display:flex;flex-wrap:wrap;gap:.6rem 1.6rem;align-items:baseline;margin-bottom:1.2rem}
+  .proof-meta p{margin:0;color:var(--muted);font-size:.95rem}
+  .source-note{font-size:.88rem;color:var(--muted)}
+  .scenarios{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1rem}
+  .scenario h3{margin:0 0 .3rem;font-size:1.12rem}
+  .scenario .desc{color:var(--muted);font-size:.95rem;margin:0 0 1rem}
+  .scenario-head{display:flex;justify-content:space-between;gap:.8rem;align-items:flex-start}
+  .amount{font-size:1.35rem;font-weight:700;white-space:nowrap}
+  .amount small{font-size:.85rem;color:var(--muted);font-weight:600}
+  .badge{
+    display:inline-block;font-size:.8rem;font-weight:700;letter-spacing:.03em;
+    padding:.18rem .65rem;border-radius:999px;text-transform:uppercase;
+  }
+  .badge.released{background:var(--ok-bg);color:var(--ok)}
+  .badge.split{background:var(--warn-bg);color:var(--warn)}
+  .badge.other{background:var(--surface-2);color:var(--muted)}
+  .escrow-id{color:var(--muted);font-size:.9rem}
+  ol.timeline{list-style:none;margin:1rem 0 0;padding:0;position:relative}
+  ol.timeline::before{content:"";position:absolute;left:.42rem;top:.5rem;bottom:.5rem;width:2px;background:var(--line)}
+  ol.timeline li{position:relative;padding:.32rem 0 .32rem 1.7rem}
+  ol.timeline li::before{
+    content:"";position:absolute;left:0;top:.72rem;width:.9rem;height:.9rem;border-radius:50%;
+    background:var(--surface);border:3px solid var(--accent);
+  }
+  ol.timeline .step{font-weight:600}
+  ol.timeline a{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85rem;overflow-wrap:anywhere}
+  .parties{margin-top:1.2rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem}
+  .parties h3{margin:0 0 .3rem;font-size:.95rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+  .parties p{margin:0;overflow-wrap:anywhere}
+
+  .trust{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1rem}
+  .trust h3{margin:0 0 .4rem;font-size:1.05rem}
+  .trust p{margin:0;color:var(--muted);font-size:.96rem}
+  .trust .card.warn-card{border-color:var(--warn)}
+
+  footer.site{border-top:1px solid var(--line);padding:2rem 0 2.6rem;color:var(--muted);font-size:.93rem}
+  footer.site p{margin:.3rem 0}
 </style>
 </head>
 <body>
-<h1>SealedMilestone</h1>
-<p class="tag">Escrow for confidential digital deliverables on Stellar.
-Commit the hash, fund the escrow, reveal the sealed bundle — silence
-releases or refunds automatically.</p>
+<a class="skip" href="#main">Skip to content</a>
 
-<section>
-  <h2>How it works</h2>
-  <ol>
-    <li><b>Commit</b> — seller hashes the deliverable (SHA-256) and creates the escrow. Nothing is shown yet.</li>
-    <li><b>Fund</b> — buyer locks XLM/USDC in the Soroban contract.</li>
-    <li><b>Reveal</b> — seller delivers an X25519+AES-GCM sealed bundle; its hash is recorded on-chain.</li>
-    <li><b>Accept / dispute</b> — buyer opens the bundle, verifies it hashes to the commitment, then accepts or disputes.</li>
-    <li><b>Timeout</b> — buyer ghosts → seller is paid. Seller never reveals → buyer is refunded. Arbiter only splits disputes.</li>
-  </ol>
-</section>
+<header class="site">
+  <div class="wrap site-bar">
+    <a class="brand" href="#top"><span class="seal" aria-hidden="true">⬢</span> SealedMilestone</a>
+    <nav class="main" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#try">Try it</a>
+      <a href="#proof">Testnet proof</a>
+      <a href="#trust">Trust model</a>
+      <a href="https://github.com/pikyoe/sealed-milestone">GitHub</a>
+      <button class="theme-btn" id="themeBtn" type="button" aria-pressed="false">Dark mode</button>
+    </nav>
+  </div>
+</header>
 
-<section>
-  <h2>Try the commitment step</h2>
-  <p>Paste a deliverable; this computes the SHA-256 commitment that would be
-  recorded on-chain. Runs locally, nothing is uploaded.</p>
-  <textarea id="doc" placeholder="Paste report text…"></textarea>
-  <p><button id="hashBtn">Compute commitment</button></p>
-  <p class="hash" id="out"></p>
-</section>
+<main id="main" class="wrap">
+  <!-- Hero -->
+  <div class="hero" id="top">
+    <p class="eyebrow">Stellar Hacks: Full Orbit · Soroban escrow</p>
+    <h1>Get paid for work the buyer must not see first.</h1>
+    <p class="tagline"><strong>SealedMilestone</strong> is escrow for confidential digital
+      deliverables on Stellar. Commit the hash, fund the escrow, reveal a sealed
+      bundle — <strong>silence releases or refunds automatically.</strong></p>
 
-<section>
-  <h2>Testnet proof</h2>
-  <p id="proof">Loading proof.json…</p>
-</section>
+    <div class="problem">
+      <div class="card">
+        <h2>The buyer can copy and ghost</h2>
+        <p>Send a security report, audit, or dataset first and the buyer can use
+          it, then refuse to pay — or simply never reply.</p>
+      </div>
+      <div class="card">
+        <h2>The seller won't show it first</h2>
+        <p>Without payment guaranteed up front, no seller hands over valuable
+          work on trust alone. So the deal stalls before it starts.</p>
+      </div>
+    </div>
+
+    <div class="cta">
+      <a class="btn primary" href="#proof">See the testnet proof</a>
+      <a class="btn ghost" href="https://github.com/pikyoe/sealed-milestone">View the repository</a>
+    </div>
+
+    <div class="stats" aria-label="Testnet proof at a glance">
+      <div class="stat"><b>3</b><span>scenarios run end-to-end on testnet</span></div>
+      <div class="stat"><b>13</b><span>transactions in <code>proof.json</code></span></div>
+      <div class="stat"><b>5 + 3 + 4 XLM</b><span>escrowed across the three scenarios</span></div>
+      <div class="stat"><b>0</b><span>bytes of deliverable content on-chain</span></div>
+    </div>
+  </div>
+
+  <!-- Flow -->
+  <section id="how" aria-labelledby="how-h">
+    <div class="section-head">
+      <h2 id="how-h">How it works</h2>
+      <p class="lede">Three layers, each doing only what it is good at: a hash
+        commitment, an off-chain sealed bundle, and a Soroban escrow that never
+        sees the plaintext.</p>
+    </div>
+    <ol class="flow">
+      <li class="card">
+        <span class="num" aria-hidden="true">1</span>
+        <h3>Commit</h3>
+        <p>The seller records <code>SHA-256(deliverable)</code> and
+          <code>SHA-256(terms)</code> in the escrow. Nothing is revealed, and
+          the work can no longer be swapped.</p>
+      </li>
+      <li class="card">
+        <span class="num" aria-hidden="true">2</span>
+        <h3>Fund</h3>
+        <p>The buyer locks XLM, USDC, or any SEP-41 token in the contract.
+          Payment is guaranteed before anything is shown.</p>
+      </li>
+      <li class="card">
+        <span class="num" aria-hidden="true">3</span>
+        <h3>Reveal</h3>
+        <p>The seller sends a bundle sealed to the buyer only
+          (X25519 + AES-256-GCM). Its hash is anchored on-chain and the
+          review window starts.</p>
+      </li>
+      <li class="card">
+        <span class="num" aria-hidden="true">4</span>
+        <h3>Accept / dispute</h3>
+        <p>The buyer opens the bundle, verifies the plaintext hashes to the
+          commitment, then accepts — or disputes with a reason hash.</p>
+      </li>
+      <li class="card">
+        <span class="num" aria-hidden="true">5</span>
+        <h3>Silence settles</h3>
+        <p>Buyer ghosts past the review deadline → the seller is paid. Seller
+          never reveals → the buyer is refunded. Anyone may call
+          <code>claim_timeout</code>.</p>
+      </li>
+    </ol>
+
+    <div class="card state-machine">
+      <h3>State machine</h3>
+      <div class="states" aria-label="Escrow states: Proposed, then Funded, then Revealed, ending Released, Refunded, Split, or Cancelled">
+        <span class="state">Proposed</span><span class="arrow" aria-hidden="true">—fund→</span>
+        <span class="state">Funded</span><span class="arrow" aria-hidden="true">—reveal→</span>
+        <span class="state">Revealed</span><span class="arrow" aria-hidden="true">—accept / timeout→</span>
+        <span class="state terminal">Released</span>
+      </div>
+      <p class="state-note">Other exits: <strong>Proposed → Cancelled</strong> (before funding);
+        <strong>Funded → Refunded</strong> if the reveal deadline passes;
+        <strong>Revealed → Disputed → Released / Refunded / Split</strong> when the
+        arbiter resolves. Terminal states reject every further transition, so an
+        escrow can never settle twice.</p>
+    </div>
+  </section>
+
+  <!-- Commitment calculator -->
+  <section id="try" aria-labelledby="try-h">
+    <div class="section-head">
+      <h2 id="try-h">Try the commitment step</h2>
+      <p class="lede">This is step 1, running entirely in your browser. The
+        SHA-256 hash below is what would be recorded on-chain —
+        <strong>the hash goes on-chain, never the content.</strong> Nothing you
+        type here is uploaded anywhere.</p>
+    </div>
+    <div class="calc">
+      <div class="card">
+        <label for="doc">Deliverable text</label>
+        <textarea id="doc" spellcheck="false"></textarea>
+        <div class="row">
+          <button class="btn primary" id="hashBtn" type="button">Compute commitment</button>
+          <button class="btn ghost" id="sampleBtn" type="button">Load sample report</button>
+          <span class="hint" id="docMeta" aria-live="polite"></span>
+        </div>
+      </div>
+      <div class="card">
+        <label for="commitmentOut">SHA-256 commitment (goes on-chain)</label>
+        <p class="hash-out mono" id="commitmentOut" aria-live="polite">—</p>
+        <div class="row">
+          <button class="btn ghost" id="copyBtn" type="button">Copy commitment</button>
+          <span class="hint" id="copyNote" aria-live="polite"></span>
+        </div>
+        <p class="hint">Change a single character and the commitment changes
+          completely — that is what stops the seller swapping the deliverable
+          after funding, and lets the buyer verify what they opened.</p>
+        <label for="verifyInput">Verify against a commitment</label>
+        <input type="text" id="verifyInput" placeholder="Paste a 64-character hex commitment…" autocomplete="off" spellcheck="false">
+        <p class="verdict" id="verdict" role="status"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Testnet proof -->
+  <section id="proof" aria-labelledby="proof-h">
+    <div class="section-head">
+      <h2 id="proof-h">Testnet proof</h2>
+      <p class="lede">Three scenarios ran end-to-end on Stellar testnet with real
+        transactions. Every step below links to the explorer — check them
+        yourself.</p>
+    </div>
+    <div id="proofRoot">
+      <p class="hint">Loading <code>proof.json</code>…</p>
+    </div>
+    <noscript><p class="hint">Enable JavaScript to render the proof, or read
+      <a href="../proof.json">proof.json</a> directly.</p></noscript>
+  </section>
+
+  <!-- Trust -->
+  <section id="trust" aria-labelledby="trust-h">
+    <div class="section-head">
+      <h2 id="trust-h">Trust model — what is sealed, what is not</h2>
+      <p class="lede">No hand-waving: here is exactly who can see what, and where
+        the limits are.</p>
+    </div>
+    <div class="trust">
+      <div class="card">
+        <h3>What stays sealed</h3>
+        <p>The deliverable is encrypted off-chain with an ephemeral X25519 key
+          exchange, HKDF-SHA256, and AES-256-GCM. Only its SHA-256 commitment
+          and the bundle hash touch the chain — the contract never sees
+          plaintext.</p>
+      </div>
+      <div class="card">
+        <h3>Who can open it</h3>
+        <p>Only the buyer, with their X25519 private key. An intercepted bundle
+          is useless to anyone else, and opening it verifies the plaintext
+          against the pre-funding commitment.</p>
+      </div>
+      <div class="card">
+        <h3>Ghosting &amp; non-delivery</h3>
+        <p>If the buyer goes silent past the review deadline, the seller is
+          paid. If the seller never reveals by the reveal deadline, the buyer
+          is refunded. Both settlements are permissionless — anyone may call
+          <code>claim_timeout</code>, so funds cannot be held hostage.</p>
+      </div>
+      <div class="card">
+        <h3>Disputes</h3>
+        <p>The buyer can dispute with a reason hash recorded on-chain; the
+          seller's evidence is the bundle plus the commitment. The contract
+          cannot judge quality — that is the review window's job, and on
+          dispute, the arbiter's.</p>
+      </div>
+      <div class="card">
+        <h3>The arbiter is boxed in</h3>
+        <p>An arbiter can only split an escrow that is already disputed. They
+          cannot touch undisputed funds, and there is no admin key that can
+          move escrowed money.</p>
+      </div>
+      <div class="card warn-card">
+        <h3>Honest limits</h3>
+        <p>Metadata — parties, amount, timing — is public on-chain. Bundle
+          delivery transport (email, IPFS, agent message) is out of scope;
+          only its hash is anchored. This contract is <strong>unaudited and
+          testnet-only</strong>: do not use it with real funds.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <div class="wrap">
+    <p><strong>SealedMilestone</strong> — built for Stellar Hacks: Full Orbit
+      (DoraHacks, Dec 2026). Source:
+      <a href="https://github.com/pikyoe/sealed-milestone">github.com/pikyoe/sealed-milestone</a>
+      · MIT license.</p>
+    <p>Unaudited, testnet only. Do not use with real funds. Deliverable content
+      never touches the chain; metadata (parties, amount, timing) is public.</p>
+  </div>
+</footer>
 
 <script>
-document.getElementById('hashBtn').onclick = async () => {
-  const text = document.getElementById('doc').value;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  const hex = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
-  document.getElementById('out').textContent = 'commitment: ' + hex;
-};
-fetch('../proof.json').then(r => r.json()).then(p => {
-  const el = document.getElementById('proof');
-  let html = `<p>Contract: <code>${p.contractId}</code> (Stellar testnet)</p>`;
-  for (const s of p.scenarios) {
-    html += `<h3>${s.name} — escrow #${s.escrowId}, ${s.amountXlm} XLM → ${JSON.stringify(s.finalStatus)}</h3><ul>`;
-    for (const [k, v] of Object.entries(s.txs)) {
-      html += `<li>${k}: <a href="https://stellar.expert/explorer/testnet/tx/${v}">${v.slice(0, 16)}…</a></li>`;
-    }
-    html += '</ul>';
+'use strict';
+
+/* ---------- Theme toggle (prefers-color-scheme by default) ---------- */
+(function () {
+  var btn = document.getElementById('themeBtn');
+  var root = document.documentElement;
+  function isDark() {
+    if (root.dataset.theme) return root.dataset.theme === 'dark';
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
   }
-  el.innerHTML = html;
-}).catch(() => {
-  document.getElementById('proof').textContent =
-    'proof.json not found next to this page — see the repository root.';
+  function sync() {
+    var dark = isDark();
+    btn.textContent = dark ? 'Light mode' : 'Dark mode';
+    btn.setAttribute('aria-pressed', String(dark));
+  }
+  try {
+    var saved = localStorage.getItem('sealed-milestone-theme');
+    if (saved === 'dark' || saved === 'light') root.dataset.theme = saved;
+  } catch (e) { /* storage unavailable: fall back to system preference */ }
+  btn.addEventListener('click', function () {
+    root.dataset.theme = isDark() ? 'light' : 'dark';
+    try { localStorage.setItem('sealed-milestone-theme', root.dataset.theme); } catch (e) {}
+    sync();
+  });
+  sync();
+})();
+
+/* ---------- Commitment calculator (local SHA-256) ---------- */
+var SAMPLE = [
+  '# Security report — example finding',
+  '',
+  'Summary: the export endpoint returns records belonging to other',
+  'accounts when the id parameter is changed. No authorization check',
+  'runs before the record is serialized.',
+  '',
+  'Impact: any authenticated user can read other users\' exports.',
+  'Recommendation: scope the query to the session account and add a',
+  'regression test for cross-account access.'
+].join('\n');
+
+var docEl = document.getElementById('doc');
+var outEl = document.getElementById('commitmentOut');
+var metaEl = document.getElementById('docMeta');
+var verifyEl = document.getElementById('verifyInput');
+var verdictEl = document.getElementById('verdict');
+var currentCommitment = '';
+
+function updateVerdict() {
+  var pasted = verifyEl.value.trim().toLowerCase();
+  verdictEl.className = 'verdict';
+  verdictEl.textContent = '';
+  if (!pasted) return;
+  if (!/^[0-9a-f]{64}$/.test(pasted)) {
+    verdictEl.className = 'verdict neutral';
+    verdictEl.textContent = 'That is not a 64-character hex SHA-256 commitment yet.';
+    return;
+  }
+  if (currentCommitment && pasted === currentCommitment) {
+    verdictEl.className = 'verdict match';
+    verdictEl.textContent = '✓ Match — this text hashes to that commitment. It is the committed deliverable.';
+  } else {
+    verdictEl.className = 'verdict mismatch';
+    verdictEl.textContent = '✗ Mismatch — this text does not hash to that commitment. Something was changed.';
+  }
+}
+
+async function computeCommitment() {
+  var text = docEl.value;
+  var bytes = new TextEncoder().encode(text);
+  metaEl.textContent = bytes.length + ' bytes · ' + text.length + ' characters';
+  if (!window.crypto || !crypto.subtle) {
+    outEl.textContent = 'SHA-256 needs a secure context (https or localhost) in this browser.';
+    currentCommitment = '';
+    updateVerdict();
+    return;
+  }
+  var digest = await crypto.subtle.digest('SHA-256', bytes);
+  currentCommitment = Array.from(new Uint8Array(digest))
+    .map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  outEl.textContent = currentCommitment;
+  updateVerdict();
+}
+
+var debounce = null;
+docEl.addEventListener('input', function () {
+  clearTimeout(debounce);
+  debounce = setTimeout(computeCommitment, 150);
 });
+document.getElementById('hashBtn').addEventListener('click', computeCommitment);
+document.getElementById('sampleBtn').addEventListener('click', function () {
+  docEl.value = SAMPLE;
+  computeCommitment();
+  docEl.focus();
+});
+verifyEl.addEventListener('input', updateVerdict);
+document.getElementById('copyBtn').addEventListener('click', async function () {
+  var note = document.getElementById('copyNote');
+  if (!currentCommitment) { note.textContent = 'Nothing to copy yet.'; return; }
+  try {
+    await navigator.clipboard.writeText(currentCommitment);
+    note.textContent = 'Copied.';
+  } catch (e) {
+    note.textContent = 'Copy failed — select the hash and copy it manually.';
+  }
+});
+docEl.value = SAMPLE;
+computeCommitment();
+
+/* ---------- Testnet proof (fetch ../proof.json, embedded fallback) ---------- */
+var FALLBACK_PROOF = {
+  "contractId": "CBI3DU7JNQI74T3IH5LAICLZCX4Z6FSSRSIA7QOY46G3VNBSHOLLYMZT",
+  "network": "testnet",
+  "scenarios": [
+    {
+      "name": "happy-path",
+      "escrowId": 0,
+      "amountXlm": 5,
+      "txs": {
+        "create": "b87f9baca9c6eec282e1c9887fee9dd2341cacabcc3443d81d0fff1a659e312c",
+        "fund": "400516c5407851eacfcc71f7a9db8cf9b04394e35a5c6a0b365b9de71c822b7b",
+        "reveal": "69ff8baf9089b006216ca5a501e3d393415489bdae5d4664608523fad43d6151",
+        "accept": "31bc0b824e07b55f5cdb4f1479cb663395002bece9b8326046f91ac2be56a0b0"
+      },
+      "finalStatus": "Released"
+    },
+    {
+      "name": "buyer-ghosting-auto-release",
+      "escrowId": 1,
+      "amountXlm": 3,
+      "txs": {
+        "create": "1a0dacba9264287a8c5a737e00160b20dabe6d3457ca318fc2a84e7475e3bd35",
+        "fund": "a67c9c310f7db042912bb150f90f6c56277beecaba77346b6dc6face9cf9c731",
+        "reveal": "4070d9d6f4ff9ad061d90a48e21ad5a01c471b441d4070689a8202fda5c74cc7",
+        "claimTimeout": "3d5145c44a97edf6a98c26996708132e518e35e63f117b4479b60571c8f045c5"
+      },
+      "finalStatus": "Released"
+    },
+    {
+      "name": "dispute-split-75-25",
+      "escrowId": 2,
+      "amountXlm": 4,
+      "txs": {
+        "create": "c0d71d458619179d30392699a2120f659bab81aa185443a9fcc6e23bd707f7a5",
+        "fund": "dbe9b6800fe24b59b7bc66c5d202b37a114cb7d230904cb291b2d69b17449b80",
+        "reveal": "6ec9537971a4d0b6b05c0d478bd755c2d9e2dd40b035c0538203c0e1c22e602e",
+        "dispute": "1f4f2cf176d774971958c0f1931e086a3d596b179f1b334d9a15000b9ee5f76c",
+        "resolve": "103c6a318890462db09b1acc388ae587e9d022518776c52b2cc00137916636fd"
+      },
+      "finalStatus": "Split"
+    }
+  ],
+  "parties": {
+    "seller": "GBLHNTJS4A7B5U6MTKTHFQ5X4HNR73XXFFAV3PSCUQSTAHFAUS5UP6XB",
+    "buyer": "GC54BUCWIOAIFLOLEPBMMSA4UNYOXEYZOLUHEHTFZTUTH67NXSAZVLXC",
+    "arbiter": "GBWG3HVAJBJV56QZ4MZSHCQWTEOJTNKMQS5GKWJXC37PNWKIPWE7BHGO"
+  },
+  "commitment": "74fe0b01b1d8d783b42809432985c99ec7a86f8edcf578ef0fba46deaa854416",
+  "bundleHash": "cc08e77a3f2e7d6c474afc944bc43dd4fc700311f4d7102481f3091ae2357a7b"
+};
+
+var SCENARIO_TEXT = {
+  'happy-path': {
+    title: 'Happy path',
+    desc: 'Create → fund → reveal → the buyer opened the sealed bundle, verified it against the commitment, and accepted.'
+  },
+  'buyer-ghosting-auto-release': {
+    title: 'Buyer ghosting — auto-release',
+    desc: 'After reveal, the buyer went silent and the 25-second review window lapsed. A keeper called claim_timeout and the seller was paid anyway.'
+  },
+  'dispute-split-75-25': {
+    title: 'Dispute — 75/25 split',
+    desc: 'The buyer disputed after reveal; the arbiter resolved the disputed escrow with a 75/25 split.'
+  }
+};
+var STEP_LABELS = {
+  create: 'Create (commit)', fund: 'Fund', reveal: 'Reveal sealed bundle',
+  accept: 'Accept', claimTimeout: 'Claim timeout', dispute: 'Dispute',
+  resolve: 'Arbiter resolve'
+};
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+  });
+}
+function truncate(s, head, tail) {
+  s = String(s);
+  return s.length > head + tail + 1 ? s.slice(0, head) + '…' + s.slice(-tail) : s;
+}
+
+function renderProof(p, sourceNote) {
+  var root = document.getElementById('proofRoot');
+  var network = esc(p.network || 'testnet');
+  var html = '';
+  html += '<div class="proof-meta">'
+    + '<p>Contract <a href="https://stellar.expert/explorer/' + network + '/contract/'
+    + esc(p.contractId) + '"><code>' + esc(truncate(p.contractId, 10, 6)) + '</code></a>'
+    + ' on Stellar ' + network + '</p>'
+    + '<p class="source-note">' + esc(sourceNote) + '</p></div>';
+
+  html += '<div class="scenarios">';
+  (p.scenarios || []).forEach(function (s) {
+    var text = SCENARIO_TEXT[s.name] || { title: s.name, desc: '' };
+    var status = String(s.finalStatus || '');
+    var badgeClass = status === 'Released' ? 'released' : (status === 'Split' ? 'split' : 'other');
+    html += '<article class="card scenario">'
+      + '<div class="scenario-head"><div>'
+      + '<h3>' + esc(text.title) + '</h3>'
+      + '<span class="escrow-id">Escrow #' + esc(s.escrowId) + '</span> '
+      + '<span class="badge ' + badgeClass + '">' + esc(status) + '</span>'
+      + '</div><div class="amount">' + esc(s.amountXlm) + ' <small>XLM</small></div></div>'
+      + (text.desc ? '<p class="desc">' + esc(text.desc) + '</p>' : '')
+      + '<ol class="timeline">';
+    Object.keys(s.txs || {}).forEach(function (step) {
+      var hash = String(s.txs[step]);
+      html += '<li><span class="step">' + esc(STEP_LABELS[step] || step) + '</span><br>'
+        + '<a href="https://stellar.expert/explorer/' + network + '/tx/' + esc(hash)
+        + '" title="' + esc(hash) + '">' + esc(truncate(hash, 12, 8)) + ' ↗</a></li>';
+    });
+    html += '</ol></article>';
+  });
+  html += '</div>';
+
+  if (p.parties) {
+    html += '<div class="parties">';
+    ['seller', 'buyer', 'arbiter'].forEach(function (role) {
+      if (!p.parties[role]) return;
+      html += '<div class="card"><h3>' + esc(role) + '</h3>'
+        + '<p><a href="https://stellar.expert/explorer/' + network + '/account/'
+        + esc(p.parties[role]) + '" title="' + esc(p.parties[role]) + '"><code>'
+        + esc(truncate(p.parties[role], 10, 6)) + '</code></a></p></div>';
+    });
+    html += '</div>';
+  }
+  if (p.commitment || p.bundleHash) {
+    html += '<p class="source-note" style="margin-top:1rem">'
+      + (p.commitment ? 'Deliverable commitment <code>' + esc(truncate(p.commitment, 12, 8)) + '</code>' : '')
+      + (p.commitment && p.bundleHash ? ' · ' : '')
+      + (p.bundleHash ? 'sealed bundle hash <code>' + esc(truncate(p.bundleHash, 12, 8)) + '</code>' : '')
+      + ' — hashes on-chain, content never.</p>';
+  }
+  root.innerHTML = html;
+}
+
+fetch('../proof.json')
+  .then(function (r) {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  })
+  .then(function (p) { renderProof(p, 'Rendered live from proof.json.'); })
+  .catch(function () {
+    renderProof(FALLBACK_PROOF,
+      'proof.json could not be fetched here, so this is the embedded copy of the same testnet proof.');
+  });
 </script>
 </body>
 </html>
