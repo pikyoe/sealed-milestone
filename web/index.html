@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="SealedMilestone — escrow for confidential digital deliverables on Stellar. Commit the hash, fund the escrow, reveal a sealed bundle; silence releases or refunds automatically.">
 <meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E%F0%9F%94%92%3C/text%3E%3C/svg%3E">
+<meta property="og:title" content="SealedMilestone — escrow for confidential deliverables on Stellar">
+<meta property="og:description" content="Commit the hash, fund the escrow, reveal a sealed bundle. Silence releases or refunds automatically.">
+<meta property="og:type" content="website">
 <title>SealedMilestone — escrow for confidential deliverables on Stellar</title>
 <style>
   :root{
@@ -169,6 +173,73 @@
 
   footer.site{border-top:1px solid var(--line);padding:2rem 0 2.6rem;color:var(--muted);font-size:.93rem}
   footer.site p{margin:.3rem 0}
+
+  /* ===== Polish pass 2026-12-20 ===== */
+  :root{--accent2:#0e7490;--gold:#d97706;--hero-ink:#f2f6fc;--hero-muted:#b9c8dc}
+  body{background:
+    radial-gradient(900px 480px at 85% -120px, rgba(14,116,144,.14), transparent 60%),
+    radial-gradient(760px 420px at -10% 320px, rgba(217,119,6,.10), transparent 60%),
+    var(--bg)}
+  header.site{background:color-mix(in srgb, var(--bg) 82%, transparent);backdrop-filter:blur(10px)}
+  .brand{font-size:1.06rem}
+  .brand .seal{display:inline-grid;place-items:center;width:1.7rem;height:1.7rem;border-radius:9px;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));color:#fff;font-size:.95rem;margin-right:.45rem;vertical-align:-.45rem}
+  .hero{margin-top:1.6rem;padding:clamp(1.8rem,4.5vw,3.4rem);border-radius:26px;color:var(--hero-ink);
+    background:
+      radial-gradient(620px 340px at 88% -10%, rgba(45,212,191,.28), transparent 62%),
+      radial-gradient(520px 300px at 6% 115%, rgba(217,119,6,.30), transparent 60%),
+      linear-gradient(135deg,#0a1a33 0%,#0b2c4f 55%,#07303c 100%);
+    box-shadow:0 24px 60px rgba(7,25,48,.35);position:relative;overflow:hidden}
+  .hero::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background-image:radial-gradient(rgba(255,255,255,.16) 1px,transparent 1px);background-size:26px 26px;
+    mask-image:linear-gradient(115deg,transparent 55%,#000)}
+  .hero>*{position:relative;z-index:1}
+  .hero .eyebrow{background:rgba(45,212,191,.16);color:#7dd3e8;border:1px solid rgba(125,211,232,.35)}
+  .hero h1{max-width:15.5ch}
+  .hero h1 .hl{background:linear-gradient(92deg,#fbbf24,#2dd4bf);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero .tagline{color:var(--hero-muted)}
+  .hero .tagline strong{color:#fff}
+  .hero .problem .card{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);box-shadow:none;backdrop-filter:blur(4px)}
+  .hero .problem h2{color:#fff}
+  .hero .problem p{color:var(--hero-muted)}
+  .hero .problem h2 .ico{margin-right:.45rem}
+  .hero .btn.primary{background:linear-gradient(92deg,#f59e0b,#d97706);border-color:transparent;color:#1c1005;box-shadow:0 10px 26px rgba(217,119,6,.35)}
+  .hero .btn.ghost{color:#e8f2fb;border-color:rgba(255,255,255,.45)}
+  .btn{transition:transform .15s ease,filter .15s ease}
+  .btn:hover{transform:translateY(-1px)}
+  .seal-strip{display:flex;align-items:stretch;gap:.55rem;flex-wrap:wrap;margin:1.9rem 0 .4rem}
+  .seal-node{flex:1 1 150px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);
+    border-radius:16px;padding:.95rem 1rem;text-align:center}
+  .seal-node .glyph{font-size:1.55rem;line-height:1;display:block;margin-bottom:.45rem}
+  .seal-node b{display:block;color:#fff;font-size:.98rem}
+  .seal-node span{color:var(--hero-muted);font-size:.85rem;line-height:1.45;display:block;margin-top:.2rem}
+  .seal-node code{background:rgba(255,255,255,.12);color:#a5f3fc}
+  .seal-arrow{align-self:center;color:#7dd3e8;font-weight:700;font-size:1.15rem}
+  @media (max-width:640px){.seal-arrow{transform:rotate(90deg);margin:0 auto}}
+  .stats{gap:1rem;border-top:1px solid rgba(255,255,255,.18)}
+  .stat{flex:1 1 180px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+    border-radius:16px;padding:1rem 1.1rem}
+  .stat b{color:#fff;font-size:1.65rem}
+  .stat span{color:var(--hero-muted)}
+  .stat code{background:rgba(255,255,255,.12);color:#a5f3fc}
+  section{padding:3rem 0 1.2rem}
+  .section-head h2{display:flex;align-items:center;gap:.7rem}
+  .section-head h2::before{content:"";width:.55rem;height:1.6rem;border-radius:99px;
+    background:linear-gradient(180deg,var(--gold),var(--accent2));flex:none}
+  .card{transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+  .flow .card:hover,.trust .card:hover,.scenario:hover{transform:translateY(-3px);border-color:var(--accent)}
+  .flow .num{background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 6px 16px rgba(11,92,173,.35)}
+  .flow li:not(:last-child)::after{content:"›";position:absolute;top:1.1rem;right:-.85rem;color:var(--muted);
+    font-size:1.4rem;font-weight:700;z-index:1}
+  @media (max-width:760px){.flow li::after{display:none}}
+  .state.terminal{box-shadow:inset 0 0 0 1px currentColor}
+  textarea:focus,input[type="text"]:focus{outline:3px solid var(--accent-soft);border-color:var(--accent)}
+  .hash-out{border-left:4px solid var(--accent2);word-break:break-all}
+  .scenario{border-top:4px solid var(--accent2)}
+  .scenario .amount{color:var(--accent)}
+  ol.timeline li::before{box-shadow:0 0 0 4px var(--accent-soft)}
+  .trust .card.warn-card{background:var(--warn-bg)}
+  footer.site{margin-top:2.5rem;background:var(--surface-2)}
 </style>
 </head>
 <body>
@@ -192,19 +263,19 @@
   <!-- Hero -->
   <div class="hero" id="top">
     <p class="eyebrow">Stellar Hacks: Full Orbit · Soroban escrow</p>
-    <h1>Get paid for work the buyer must not see first.</h1>
+    <h1>Get paid for work the buyer must not <span class="hl">see first.</span></h1>
     <p class="tagline"><strong>SealedMilestone</strong> is escrow for confidential digital
       deliverables on Stellar. Commit the hash, fund the escrow, reveal a sealed
       bundle — <strong>silence releases or refunds automatically.</strong></p>
 
     <div class="problem">
       <div class="card">
-        <h2>The buyer can copy and ghost</h2>
+        <h2><span class="ico" aria-hidden="true">👻</span>The buyer can copy and ghost</h2>
         <p>Send a security report, audit, or dataset first and the buyer can use
           it, then refuse to pay — or simply never reply.</p>
       </div>
       <div class="card">
-        <h2>The seller won't show it first</h2>
+        <h2><span class="ico" aria-hidden="true">🔐</span>The seller won't show it first</h2>
         <p>Without payment guaranteed up front, no seller hands over valuable
           work on trust alone. So the deal stalls before it starts.</p>
       </div>
@@ -213,6 +284,19 @@
     <div class="cta">
       <a class="btn primary" href="#proof">See the testnet proof</a>
       <a class="btn ghost" href="https://github.com/pikyoe/sealed-milestone">View the repository</a>
+    </div>
+
+    
+    <div class="seal-strip" aria-label="How a sealed milestone settles">
+      <div class="seal-node"><span class="glyph" aria-hidden="true">📄</span><b>Deliverable</b><span>report, audit, dataset — stays off-chain</span></div>
+      <span class="seal-arrow" aria-hidden="true">→</span>
+      <div class="seal-node"><span class="glyph" aria-hidden="true">🧾</span><b>Hash commitment</b><span><code>SHA-256</code> recorded before funding</span></div>
+      <span class="seal-arrow" aria-hidden="true">→</span>
+      <div class="seal-node"><span class="glyph" aria-hidden="true">🏦</span><b>Soroban escrow</b><span>buyer locks XLM / USDC / any SEP-41 token</span></div>
+      <span class="seal-arrow" aria-hidden="true">→</span>
+      <div class="seal-node"><span class="glyph" aria-hidden="true">🔓</span><b>Sealed reveal</b><span>only the buyer can open the bundle</span></div>
+      <span class="seal-arrow" aria-hidden="true">→</span>
+      <div class="seal-node"><span class="glyph" aria-hidden="true">⏱️</span><b>Silence settles</b><span>ghosting pays the seller, no-show refunds the buyer</span></div>
     </div>
 
     <div class="stats" aria-label="Testnet proof at a glance">
