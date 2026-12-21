@@ -1,8 +1,19 @@
 // Sealed bundle crypto: encrypt a deliverable to the buyer's X25519 key.
-// Commitment = SHA-256(plaintext), recorded on-chain before funding.
+// Commitment = SHA-256(plaintext bytes), recorded on-chain before funding.
 // Buyer decrypts after reveal and checks the plaintext hashes to the
-// commitment — the seller cannot swap the deliverable after being funded,
-// and the buyer cannot read it before the seller chooses to reveal.
+// commitment. The contract never sees plaintext and cannot check that a
+// revealed bundle decrypts to the commitment — that check is the buyer's,
+// before accept (see docs/CRYPTO_SPEC.md and docs/THREAT_MODEL.md).
+//
+// Bundle v1 (no context) is unchanged for backward compatibility.
+// Bundle v2 binds a public context {escrowId, seller, buyer, commitment,
+// termsHash} into both the HKDF info string and the AES-GCM AAD, so a
+// bundle sealed for one escrow/parties cannot be replayed into another.
+// Context is metadata, not a secret, and is stored in the bundle.
+// NOTE: plain ECDH gives no sender authentication — anyone who knows the
+// buyer's public key can seal a bundle to it. Integrity of the deliverable
+// comes from the pre-funding commitment check, not from who produced the
+// ciphertext.
 import {
   createHash, createCipheriv, createDecipheriv, diffieHellman,
   generateKeyPairSync, hkdfSync, randomBytes, createPublicKey, createPrivateKey,
@@ -18,37 +29,136 @@ export function generateSealKeypair() {
   };
 }
 
-function deriveKey(shared, salt) {
-  return Buffer.from(hkdfSync("sha256", shared, salt, "sealed-milestone-v1", 32));
+const CONTEXT_FIELDS = ["escrowId", "seller", "buyer", "commitment", "termsHash"];
+
+/** Normalize a context object; returns null when no field is present. */
+export function normalizeContext(context) {
+  if (!context) return null;
+  const out = {};
+  for (const field of CONTEXT_FIELDS) {
+    let v = context[field];
+    if (v === undefined || v === null || v === "") continue;
+    v = String(v).trim();
+    if (field === "commitment" || field === "termsHash") v = v.toLowerCase();
+    out[field] = v;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
-/** Encrypt plaintext (Buffer) to buyer public key (base64 SPKI DER). */
-export function seal(plaintext, buyerPublicKeyB64) {
-  const eph = generateKeyPairSync("x25519");
+/**
+ * Canonical context encoding (docs/CRYPTO_SPEC.md): fixed field order,
+ * each present field as `key=<utf8-byte-length>:<value>`, LF-joined,
+ * under a domain-separation header. Length prefixes make the encoding
+ * unambiguous even if a value contains `=` or newlines.
+ */
+export function encodeContext(context) {
+  const ctx = normalizeContext(context);
+  if (!ctx) return null;
+  const lines = ["sealed-milestone-context-v2"];
+  for (const field of CONTEXT_FIELDS) {
+    if (ctx[field] === undefined) continue;
+    lines.push(`${field}=${Buffer.byteLength(ctx[field], "utf8")}:${ctx[field]}`);
+  }
+  return lines.join("\n");
+}
+
+function deriveKey(shared, salt, context) {
+  const encoded = encodeContext(context);
+  const info = encoded ? `sealed-milestone-v2\n${encoded}` : "sealed-milestone-v1";
+  return Buffer.from(hkdfSync("sha256", shared, salt, info, 32));
+}
+
+const BUNDLE_FIELDS = [
+  "v", "alg", "ephemeralPublicKey", "salt", "iv", "tag", "ciphertext",
+  "commitment", "context",
+];
+
+/**
+ * bundleHash = SHA-256 of the canonical JSON of the bundle without the
+ * bundleHash field itself (fixed field order above; `context` omitted
+ * for v1). This is the hash anchored on-chain at reveal.
+ */
+export function bundleHashOf(bundle) {
+  const canonical = {};
+  for (const field of BUNDLE_FIELDS) {
+    if (bundle[field] === undefined) continue;
+    // Context keys are re-emitted in fixed field order so the hash does
+    // not depend on JSON key order after transport/storage round-trips.
+    canonical[field] = field === "context"
+      ? normalizeContext(bundle.context)
+      : bundle[field];
+  }
+  return sha256hex(Buffer.from(JSON.stringify(canonical), "utf8"));
+}
+
+export function verifyBundleHash(bundle) {
+  return typeof bundle?.bundleHash === "string"
+    && bundle.bundleHash === bundleHashOf(bundle);
+}
+
+/**
+ * Encrypt plaintext (Buffer) to buyer public key (base64 SPKI DER).
+ * With a non-empty `context`, produces a v2 bundle bound to that context;
+ * without one, produces a v1 bundle identical in format to earlier
+ * versions. `options` ({ephemeralKeyPair, salt, iv}) exists only so tests
+ * can pin a known-answer vector — production callers must not pass it,
+ * because reused salt/IV/ephemeral keys weaken the bundle.
+ */
+export function seal(plaintext, buyerPublicKeyB64, context = null, options = {}) {
+  const ctx = normalizeContext(context);
+  const commitment = sha256hex(plaintext);
+  if (ctx?.commitment && ctx.commitment !== commitment) {
+    throw new Error(
+      `context commitment ${ctx.commitment} does not match plaintext commitment ${commitment}`,
+    );
+  }
+  if (ctx) ctx.commitment = commitment;
+  const eph = options.ephemeralKeyPair ?? generateKeyPairSync("x25519");
   const buyerPub = createPublicKey({
     key: Buffer.from(buyerPublicKeyB64, "base64"), type: "spki", format: "der",
   });
   const shared = diffieHellman({ privateKey: eph.privateKey, publicKey: buyerPub });
-  const salt = randomBytes(16);
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", deriveKey(shared, salt), iv);
+  const salt = options.salt ?? randomBytes(16);
+  const iv = options.iv ?? randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", deriveKey(shared, salt, ctx), iv);
+  const encoded = encodeContext(ctx);
+  if (encoded) cipher.setAAD(Buffer.from(encoded, "utf8"));
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const bundle = {
-    v: 1,
+    v: ctx ? 2 : 1,
     alg: "X25519+HKDF-SHA256+AES-256-GCM",
     ephemeralPublicKey: eph.publicKey.export({ type: "spki", format: "der" }).toString("base64"),
     salt: salt.toString("base64"),
     iv: iv.toString("base64"),
     tag: cipher.getAuthTag().toString("base64"),
     ciphertext: ciphertext.toString("base64"),
-    commitment: sha256hex(plaintext),
+    commitment,
   };
-  bundle.bundleHash = sha256hex(Buffer.from(JSON.stringify(bundle)));
+  if (ctx) bundle.context = ctx;
+  bundle.bundleHash = bundleHashOf(bundle);
   return bundle;
 }
 
-/** Decrypt a bundle with buyer private key; verifies commitment. */
-export function open(bundle, buyerPrivateKeyB64, expectedCommitment = bundle.commitment) {
+/**
+ * Decrypt a bundle with the buyer private key and verify the plaintext
+ * against `expectedCommitment` (the on-chain commitment — pass it
+ * explicitly; defaulting to the bundle's own claim proves nothing).
+ * For v2 bundles, pass the expected `context` (escrow/parties/hashes from
+ * the on-chain escrow): a mismatch throws before decryption, and a bundle
+ * whose stored context was tampered with fails GCM authentication.
+ * Throws on any mismatch — callers must treat a throw as "do not accept".
+ */
+export function open(bundle, buyerPrivateKeyB64, expectedCommitment = bundle.commitment, context = null) {
+  const expectedCtx = normalizeContext(context);
+  const bundleCtx = normalizeContext(bundle.context);
+  if (bundle.v === 2 && !bundleCtx) throw new Error("v2 bundle is missing its context");
+  if (expectedCtx && encodeContext(expectedCtx) !== encodeContext(bundleCtx)) {
+    throw new Error(
+      `context mismatch: bundle was sealed for ${JSON.stringify(bundleCtx)}, `
+      + `expected ${JSON.stringify(expectedCtx)}`,
+    );
+  }
+  const ctx = bundle.v === 2 ? bundleCtx : null;
   const priv = createPrivateKey({
     key: Buffer.from(buyerPrivateKeyB64, "base64"), type: "pkcs8", format: "der",
   });
@@ -58,9 +168,11 @@ export function open(bundle, buyerPrivateKeyB64, expectedCommitment = bundle.com
   const shared = diffieHellman({ privateKey: priv, publicKey: ephPub });
   const decipher = createDecipheriv(
     "aes-256-gcm",
-    deriveKey(shared, Buffer.from(bundle.salt, "base64")),
+    deriveKey(shared, Buffer.from(bundle.salt, "base64"), ctx),
     Buffer.from(bundle.iv, "base64"),
   );
+  const encoded = encodeContext(ctx);
+  if (encoded) decipher.setAAD(Buffer.from(encoded, "utf8"));
   decipher.setAuthTag(Buffer.from(bundle.tag, "base64"));
   const plaintext = Buffer.concat([
     decipher.update(Buffer.from(bundle.ciphertext, "base64")),

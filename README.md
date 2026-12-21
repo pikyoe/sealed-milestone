@@ -1,10 +1,11 @@
 # SealedMilestone
 
-**Escrow for confidential digital deliverables on Stellar.**
-Commit the hash, fund the escrow, reveal a sealed bundle — silence
-releases or refunds automatically.
+**Escrow for confidential-content digital deliverables on Stellar**
+(bundle contents sealed; metadata public). Commit the hash, fund the
+escrow, reveal a sealed bundle — silence releases or refunds
+automatically. **Unaudited, testnet only.**
 
-[![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar_testnet-blue)](https://stellar.expert/explorer/testnet/tx/bdde41935bc2dd9169c8bc128edafcbdfa39d557479d749f2507b33a629494cf)
+[![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar_testnet-blue)](https://stellar.expert/explorer/testnet/tx/5eae5a24199d0d626606ad695df9cee5e3da8ee90211f4e2f0010f852bf818d6)
 [![Status: unaudited](https://img.shields.io/badge/status-unaudited-red)](#security-notes)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -12,7 +13,7 @@ Built for **Stellar Hacks: Full Orbit** (DoraHacks, Dec 2026).
 
 - **Live proof viewer:** https://pikyoe.github.io/sealed-milestone/web/
 - **Demo script (2–3 min):** [docs/DEMO.md](docs/DEMO.md)
-- **Contract (testnet):** `CBI3DU7JNQI74T3IH5LAICLZCX4Z6FSSRSIA7QOY46G3VNBSHOLLYMZT`
+- **Contract (testnet):** `CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA`
 
 > Per-request payments let agents pay. SealedMilestone covers the other
 > half: negotiated, confidential work where *showing the deliverable* is
@@ -37,19 +38,25 @@ on its own.
 1. **Commit** — the seller records `SHA-256(deliverable)` and
    `SHA-256(terms)` in a Soroban escrow. Nothing is revealed, and the
    deliverable can't be swapped afterwards.
-2. **Fund** — the buyer locks XLM, USDC, or any SEP-41 token in the
-   contract, against that commitment.
+2. **Fund** — the buyer locks the escrow asset in the contract, against
+   that commitment. SEP-41-compatible by design; demonstrated with
+   native XLM on testnet, other assets untested.
 3. **Reveal** — the seller sends a sealed bundle (X25519 + HKDF-SHA256 +
    AES-256-GCM, encrypted to the buyer only). Its hash is anchored
    on-chain and the review window starts.
-4. **Accept / dispute** — the buyer opens the bundle, verifies the
-   plaintext hashes to the commitment, then accepts or disputes with a
-   reason hash recorded on-chain.
-5. **Silence settles** — buyer ghosts past the review deadline → the
-   seller is paid. Seller never reveals before the reveal deadline → the
-   buyer is refunded. Both go through `claim_timeout`, which anyone may
-   call; no one's cooperation is required. An arbiter exists for one job
-   only: splitting a disputed escrow.
+4. **Verify, then accept / dispute** — the buyer opens the bundle and
+   verifies the plaintext hashes to the on-chain commitment *before*
+   accepting (`cli.mjs verify`, or guarded `accept --bundle …`). The
+   contract cannot check this: a garbage bundle still counts as
+   "revealed" on-chain, and only the buyer's check catches it. Dispute
+   stores a reason hash — a commitment to a reason, not proof of it.
+5. **Silence settles** — buyer ghosts past the review deadline → seller
+   is paid. Seller never reveals → buyer is refunded. Both go through
+   `claim_timeout`: anyone may *execute* it, but the beneficiary is
+   fixed by state and never the caller. An arbiter exists for one job
+   only: splitting a disputed escrow. If the arbiter never resolves
+   within `dispute_window` (default 14 days), the same path splits
+   50/50, so a missing arbiter cannot lock funds forever.
 
 ### State machine
 
@@ -66,16 +73,17 @@ Proposed --fund(buyer)--> Funded --reveal(seller)--> Revealed
 ```
 
 Terminal states (`Released`, `Refunded`, `Split`, `Cancelled`) reject
-every further transition — no double settlement. There is no admin key:
-nobody, including the deployer, can move escrowed funds outside these
-transitions.
+every further transition — no double settlement. There is no admin key
+over non-disputed funds. The arbiter's split power over a disputed
+escrow is explicit trusted authority — see
+[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md).
 
 ## Testnet proof
 
 Real transactions on Stellar testnet, not a simulation. Contract
-`CBI3DU7JNQI74T3IH5LAICLZCX4Z6FSSRSIA7QOY46G3VNBSHOLLYMZT`, deployed in
-tx [`bdde4193…`](https://stellar.expert/explorer/testnet/tx/bdde41935bc2dd9169c8bc128edafcbdfa39d557479d749f2507b33a629494cf).
-All three scenarios used the same deliverable,
+`CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA`, deployed in
+tx [`5eae5a24…`](https://stellar.expert/explorer/testnet/tx/5eae5a24199d0d626606ad695df9cee5e3da8ee90211f4e2f0010f852bf818d6).
+All four scenarios used v2 context-bound bundles and the same deliverable, the same deliverable,
 [`examples/sample-report.md`](examples/sample-report.md), whose SHA-256
 commitment is
 `74fe0b01b1d8d783b42809432985c99ec7a86f8edcf578ef0fba46deaa854416`
@@ -83,15 +91,19 @@ commitment is
 
 | Scenario | Escrow | Amount | What happened | Final tx | Result |
 |---|---|---|---|---|---|
-| Happy path | #0 | 5 XLM | create → fund → reveal → buyer opened bundle, commitment verified → accept | [`accept`](https://stellar.expert/explorer/testnet/tx/31bc0b824e07b55f5cdb4f1479cb663395002bece9b8326046f91ac2be56a0b0) | `Released` |
-| Buyer ghosting | #1 | 3 XLM | create → fund → reveal → 25s review window lapsed in silence → third party called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/3d5145c44a97edf6a98c26996708132e518e35e63f117b4479b60571c8f045c5) | `Released` |
-| Dispute | #2 | 4 XLM | create → fund → reveal → buyer disputed with reason hash → arbiter resolved 7500 bps to seller | [`resolve`](https://stellar.expert/explorer/testnet/tx/103c6a318890462db09b1acc388ae587e9d022518776c52b2cc00137916636fd) | `Split` (75/25) |
+| Happy path | #0 | 5 XLM | create → fund → reveal → buyer verified v2 bundle hash/context/commitment → accept | [`accept`](https://stellar.expert/explorer/testnet/tx/734410531ea087a77994de710316462741646e88456e95bc38f5282dcc2cafd3) | `Released` |
+| Buyer ghosting | #1 | 3 XLM | create → fund → reveal → 25s review window lapsed in silence → unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/2140f5283b4e9d9b88862bd8e102c015c5c29268cb8839cf0e93758fc85f0562) | `Released` |
+| Dispute | #2 | 4 XLM | create → fund → reveal → buyer verified bundle, disputed with stored reason hash → arbiter resolved 7500 bps to seller | [`resolve`](https://stellar.expert/explorer/testnet/tx/56eb8987c190ce61c491914a5cbd1fc4d7c0eaef1c3ec1d22b4a992728922102) | `Split` (75/25) |
+| Arbiter disappears | #3 | 2 XLM | create → fund → reveal → buyer disputed → 25s dispute window lapsed, arbiter silent → unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/785e3832c2b473d592e27df85ffc5217f08c0d3f8ce800a5bec581c3b759c1b2) | `Split` (50/50) |
 
-Every transaction in each scenario — create, fund, reveal, and the rest —
-is listed in [`proof.json`](proof.json), and the
+The 18 transactions are the total across the four scenarios (4 + 4 +
+5 + 5), not one happy path. Every transaction is listed in
+[`proof.json`](proof.json), and the
 [live viewer](https://pikyoe.github.io/sealed-milestone/web/) renders
-them all with explorer links. Deployment details (deployer, Wasm hash,
-upload tx) are in [`deployment.json`](deployment.json).
+them all with explorer links. Deployment details are in
+[`deployment.json`](deployment.json). This proof demonstrates the
+paths execute; it is not evidence of robustness.
+
 
 ## Architecture
 
@@ -100,21 +112,22 @@ Three layers, each doing only what it's good at:
 1. **Commitment (hash)** — `SHA-256(deliverable)` and `SHA-256(terms)`
    recorded on-chain before funding. The deliverable cannot be swapped
    after the buyer pays in; the terms cannot be rewritten.
-2. **Sealed bundle (off-chain crypto)** — the deliverable encrypted to
-   the buyer's X25519 key (HKDF-SHA256 + AES-256-GCM, fresh ephemeral
-   key per bundle). Only the buyer can open it, and opening verifies the
-   plaintext against the commitment. The bundle itself travels however
-   the parties like — email, IPFS, an agent message; only its hash is
-   anchored on-chain.
-3. **Escrow (Soroban contract)** — custody of any SEP-41 token,
-   deadlines, dispute splits in basis points, permissionless timeout
-   settlement, events. The contract never sees plaintext.
+2. **Sealed bundle (off-chain crypto)** — encrypted to the buyer's
+   X25519 key (HKDF-SHA256 + AES-256-GCM, fresh ephemeral key per
+   bundle; v2 binds escrow/parties/hashes into KDF + AEAD). Only the
+   buyer can open it; opening verifies the commitment. The bundle is a
+   JSON file over any channel; its hash is anchored at reveal, proving
+   which ciphertext was claimed sent, not receipt. Exact construction:
+   [docs/CRYPTO_SPEC.md](docs/CRYPTO_SPEC.md).
+3. **Escrow (Soroban contract)** — custody, deadlines, dispute splits,
+   permissionless timeout settlement, events. Never sees plaintext.
 
-Why Stellar: the SEP-41 interface makes the escrow asset-agnostic with a
-single `transfer` call, `require_auth` gives clean per-role
-authorization, and ~5s finality with sub-cent fees keeps small
-milestones economical. More detail in
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Why Stellar: encryption provides confidentiality, Soroban provides
+settlement enforcement. SEP-41 gives one `transfer` interface
+(demonstrated XLM testnet only), `require_auth` gives per-role
+authorization, fast finality and low fees keep small milestones
+economical — exact mainnet costs unprofiled, no fee figure claimed.
+More detail in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Run it
 
@@ -124,18 +137,21 @@ redeploy the contract.
 
 ```sh
 npm install
-npm test                        # JS crypto tests — 5 tests
-cargo test -p sealed-milestone  # contract tests — 11 tests
+npm test                        # JS crypto tests — 16 tests
+cargo test -p sealed-milestone  # contract tests — 15 tests
 ```
 
-The contract tests cover the state machine, deadline enforcement,
-double-settlement rejection, split rounding, and fund conservation
-across concurrent escrows. The JS tests cover seal/open round-trips and
-commitment verification.
+The contract tests cover the state machine, deadline boundaries
+(strictly-after timeouts), double-settlement rejection, split rounding,
+arbiter-timeout fallback, invalid splits/amounts/windows, and fund
+conservation. Auth-failure tests are not included (tests mock auth).
+JS tests cover round-trips, v1 compatibility, v2 context binding and
+replay rejection, tamper cases, garbage-reveal detection, and a
+known-answer vector.
 
 Reproduce the testnet proof (creates fresh Friendbot-funded accounts and
-runs all three scenarios; takes a couple of minutes, including a real
-32s wait for the ghosting scenario's review window):
+runs all four scenarios; takes a few minutes, including real
+32s waits for the ghosting review window and arbiter-dispute window):
 
 ```sh
 stellar contract build --package sealed-milestone
@@ -156,9 +172,10 @@ never from arguments:
 # Buyer side, once: a keypair for receiving sealed bundles
 node src/cli.mjs seal-keygen
 
-# Seller: seal the deliverable to the buyer's public key.
-# Prints the commitment and bundle hash.
-node src/cli.mjs seal --file report.md --buyer-seal-pubkey <b64> --out bundle.json
+# Seller: seal to the buyer's public key. Context flags produce a v2
+# bundle bound to that escrow/parties. Prints commitment + bundleHash.
+node src/cli.mjs seal --file report.md --buyer-seal-pubkey <b64> --out bundle.json \
+  --escrow-id 0 --seller G... --buyer G... --terms-hash <sha256-of-terms>
 
 # Seller: create the escrow (amount in base units — 50000000 stroops = 5 XLM)
 CONTRACT_ID=C... SELLER_SECRET=S... node src/cli.mjs create \
@@ -169,12 +186,14 @@ CONTRACT_ID=C... SELLER_SECRET=S... node src/cli.mjs create \
 CONTRACT_ID=C... BUYER_SECRET=S...  node src/cli.mjs fund   --id 0
 CONTRACT_ID=C... SELLER_SECRET=S... node src/cli.mjs reveal --id 0 --bundle bundle.json
 
-# Buyer: open the bundle and verify it against the on-chain commitment
-BUYER_SEAL_PRIVATE_KEY=<b64> node src/cli.mjs open \
-  --bundle bundle.json --commitment <sha256>
+# Buyer: VERIFY BEFORE ACCEPT (exit 1 = dispute, do not accept).
+BUYER_SEAL_PRIVATE_KEY=<b64> node src/cli.mjs verify \
+  --bundle bundle.json --commitment <sha256> \
+  --escrow-id 0 --seller G... --buyer G... --terms-hash <sha256-of-terms>
 
-# Then one of: accept, dispute, or — after a deadline — anyone's timeout
-CONTRACT_ID=C... BUYER_SECRET=S...  node src/cli.mjs accept  --id 0
+# Accept (guarded form re-verifies first and aborts on failure)
+CONTRACT_ID=C... BUYER_SEAL_PRIVATE_KEY=<b64> BUYER_SECRET=<redacted> \
+  node src/cli.mjs accept --id 0 --bundle bundle.json --commitment <sha256>
 CONTRACT_ID=C... BUYER_SECRET=S...  node src/cli.mjs dispute --id 0 --reason reason.md
 CONTRACT_ID=C... ARBITER_SECRET=S... node src/cli.mjs resolve --id 0 --seller-bps 7500
 CONTRACT_ID=C... KEEPER_SECRET=S... node src/cli.mjs timeout --id 0
@@ -184,8 +203,9 @@ CONTRACT_ID=C... node src/cli.mjs status --source G... --id 0
 ```
 
 Deadlines are adjustable at creation (`--fund-in`, `--reveal-in`,
-`--review-window`, all in seconds) and the token defaults to the testnet
-XLM SAC (`--token` for anything else SEP-41).
+`--review-window`, `--dispute-window`, seconds; dispute window defaults
+to 14 days) and the token defaults to the testnet XLM SAC (`--token`
+for another SEP-41 asset — untested beyond XLM).
 
 ### Web
 
@@ -206,16 +226,19 @@ Honest version, from [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md):
 - **The contract cannot judge quality.** It enforces hashes, deadlines,
   and splits. Whether the deliverable is *good* is the buyer's review
   window and, on dispute, the arbiter's call.
-- **The arbiter is trusted, narrowly.** It can split a disputed escrow
-  in any proportion. It cannot touch an undisputed escrow, and there is
-  no admin key behind it.
-- **Metadata is public.** Parties, amount, and timing are on-chain for
-  anyone to see. Deliverable content never touches the chain.
-- **Bundle transport is out of scope.** The bundle is encrypted to the
-  buyer, so interception doesn't expose content — but delivering it
-  (email, IPFS, agent message) and proving the buyer *received* it is
-  the parties' problem. What the chain anchors is the bundle hash and
-  the reveal timestamp.
+- **The arbiter is trusted, narrowly.** Named by the seller at
+  creation, accepted by the buyer funding, fixed thereafter; can split
+  a disputed escrow arbitrarily including collusively; cannot touch
+  undisputed funds; dispute-window timeout splits 50/50 if they vanish.
+- **Metadata is public.** Parties, amount, timing, hashes, dispute
+  activity. Bundle contents never touch the chain. Confidential
+  contents, public metadata.
+- **No sender authentication.** Anyone with the buyer's seal public
+  key can seal a bundle to it; garbage reveals are caught only by
+  verify-before-accept.
+- **Bundle transport is a defined off-chain interface**: JSON file,
+  any channel, hash anchored at reveal, receipt not proven.
+  Non-arrival ⇒ dispute within the review window.
 - **Keys are your problem, as usual.** A compromised buyer seal key
   exposes that buyer's bundles (not funds). A compromised Stellar secret
   is a compromised account.
@@ -232,12 +255,13 @@ contracts/sealed-milestone/   Soroban escrow contract (Rust, soroban-sdk 30)
 src/seal.mjs                  X25519/HKDF/AES-GCM sealed bundles + commitments
 src/client.mjs                Soroban RPC client
 src/cli.mjs                   command-line interface (above)
-src/demo.mjs                  the three testnet scenarios; writes proof.json
+src/demo.mjs                  the four testnet scenarios; writes proof.json
 src/deploy.mjs                testnet deployment; writes deployment.json
 web/index.html                static explainer + commitment calculator + proof viewer
 examples/                     sample-report.md (the demo deliverable), terms.md
 docs/ARCHITECTURE.md          design, state machine, trust model
-docs/THREAT_MODEL.md          threats, mitigations, known limits
+docs/CRYPTO_SPEC.md           exact bundle construction + test vector
+docs/THREAT_MODEL.md          threats, guarantees, mainnet-readiness list
 docs/DEMO.md                  2–3 minute demo script for judges
 proof.json                    every transaction hash from the testnet run
 deployment.json               contract ID, deployer, Wasm hash, deploy tx
@@ -245,6 +269,10 @@ deployment.json               contract ID, deployer, Wasm hash, deploy tx
 
 ## Roadmap
 
+- Redeploy with v2 bundles + arbiter-timeout fallback and re-run the
+  testnet proof, so deployed code matches this source.
+- Seller-signed bundles (sender authentication) and seal-key
+  registration bound to Stellar accounts.
 - USDC pilot on mainnet with agent-market sellers, after an audit.
 - Multi-milestone escrows: one commitment per milestone, released in
   stages instead of all-or-nothing.

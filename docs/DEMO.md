@@ -2,7 +2,7 @@
 
 For a Stellar Hacks: Full Orbit judge video or live walkthrough. The
 recorded version below needs no wallet and sends no transactions: it uses
-the live proof viewer plus the three escrows already settled on testnet.
+the live proof viewer plus the four escrows already settled on testnet.
 A live re-run is optional and described at the end.
 
 **Total runtime:** about 2:45 at a normal speaking pace.
@@ -15,18 +15,20 @@ spinner on camera — the fallback for each segment says what to do instead.
 |---|---|
 | Live viewer | https://pikyoe.github.io/sealed-milestone/web/ |
 | Repo | https://github.com/pikyoe/sealed-milestone |
-| Contract (testnet) | `CBI3DU7JNQI74T3IH5LAICLZCX4Z6FSSRSIA7QOY46G3VNBSHOLLYMZT` |
-| Deliverable used in all 3 scenarios | `examples/sample-report.md` (fictional security report) |
+| Contract (testnet) | `CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA` |
+| Deliverable used in all 4 scenarios | `examples/sample-report.md` (fictional security report) |
 | Its SHA-256 commitment | `74fe0b01b1d8d783b42809432985c99ec7a86f8edcf578ef0fba46deaa854416` |
 | Scenario 1 | escrow #0, 5 XLM, happy path → `Released` |
 | Scenario 2 | escrow #1, 3 XLM, buyer ghosting → `Released` via `claim_timeout` |
 | Scenario 3 | escrow #2, 4 XLM, dispute → arbiter split 75/25 → `Split` |
+| Scenario 4 | escrow #3, 2 XLM, arbiter disappears → dispute timeout 50/50 → `Split` |
 
 Final transaction of each scenario (the ones you click on camera):
 
-- Happy path, `accept`: https://stellar.expert/explorer/testnet/tx/31bc0b824e07b55f5cdb4f1479cb663395002bece9b8326046f91ac2be56a0b0
-- Ghosting, `claimTimeout`: https://stellar.expert/explorer/testnet/tx/3d5145c44a97edf6a98c26996708132e518e35e63f117b4479b60571c8f045c5
-- Dispute, `resolve`: https://stellar.expert/explorer/testnet/tx/103c6a318890462db09b1acc388ae587e9d022518776c52b2cc00137916636fd
+- Happy path, `accept`: https://stellar.expert/explorer/testnet/tx/734410531ea087a77994de710316462741646e88456e95bc38f5282dcc2cafd3
+- Ghosting, `claimTimeout`: https://stellar.expert/explorer/testnet/tx/2140f5283b4e9d9b88862bd8e102c015c5c29268cb8839cf0e93758fc85f0562
+- Dispute, `resolve`: https://stellar.expert/explorer/testnet/tx/56eb8987c190ce61c491914a5cbd1fc4d7c0eaef1c3ec1d22b4a992728922102
+- Arbiter disappears, `claimTimeout`: https://stellar.expert/explorer/testnet/tx/785e3832c2b473d592e27df85ffc5217f08c0d3f8ce800a5bec581c3b759c1b2
 
 Every other transaction hash is in `proof.json` in the repo root, and the
 viewer renders all of them with explorer links.
@@ -36,7 +38,7 @@ viewer renders all of them with explorer links.
 1. Open https://pikyoe.github.io/sealed-milestone/web/ in a clean browser
    window, zoom so the text is readable at video resolution, scroll back
    to the top. Confirm the **Testnet proof** section at the bottom has
-   loaded (you should see the contract ID and three scenario headings).
+   loaded (you should see the contract ID and four scenario headings).
    If it still says "Loading proof.json…", wait or reload now, not on camera.
 2. In a second tab, open `examples/sample-report.md` from the repo and
    copy its full contents to the clipboard. Paste it into the viewer's
@@ -75,11 +77,12 @@ steps 1, 3, and 5. Stop at **Try the commitment step**.
 > "The seller commits the SHA-256 hash of the deliverable on-chain —
 > nothing is revealed. The buyer locks funds in a Soroban contract. Only
 > then does the seller reveal, as an encrypted bundle that only the buyer
-> can open, and opening it proves it matches the original commitment, so
-> the work can't be swapped after funding. The buyer accepts, or
-> disputes. And silence settles it: if the buyer ghosts past the review
-> deadline, the seller is paid automatically. If the seller never
-> reveals, the buyer is refunded."
+> can open. The buyer verifies it matches the original commitment before
+> accepting — that check is theirs, because the contract can't see
+> plaintext. Then accept, or dispute. And silence settles it: buyer
+> ghosts, seller is paid; seller never reveals, buyer is refunded.
+> Anyone can trigger those timeouts; the money goes to the party the
+> deadline favors, never the caller."
 
 ### 0:50–1:15 — Commitment calculator
 
@@ -90,7 +93,7 @@ output line sit on screen: `commitment: 74fe0b01…`.
 > "This is the commitment step, running locally in the browser — nothing
 > is uploaded. I'm pasting the sample report we used in the testnet run,
 > and this hash, starting 74fe0b01, is exactly the commitment recorded
-> for all three escrows I'm about to show you. The buyer funded against
+> for all four escrows I'm about to show you. The buyer funded against
 > this hash without ever seeing the report."
 
 **Fallback:** if the hash does not start with `74fe0b01` (a paste
@@ -106,7 +109,7 @@ the first two headings: `happy-path — escrow #0, 5 XLM` and
 `claimTimeout:` link under escrow #1. If the explorer loads within a few
 seconds, let it; otherwise switch to the pre-loaded tab from pre-flight.
 
-> "This isn't a mockup — three escrows already ran end-to-end on Stellar
+> "This isn't a mockup — four escrows already ran end-to-end on Stellar
 > testnet, against this contract. Escrow zero: five XLM, the buyer opened
 > the bundle, verified it against the commitment, accepted, and the
 > seller was paid. Escrow one is the interesting one: three XLM, the
@@ -119,17 +122,20 @@ seconds, let it; otherwise switch to the pre-loaded tab from pre-flight.
 hashes are listed there; say "every hash here links to the testnet
 explorer" and continue. Do not narrate a loading page.
 
-### 1:45–2:05 — Proof: dispute split
+### 1:45–2:05 — Proof: dispute splits (arbiter, then arbiter disappears)
 
 **Clicks:** back to the viewer tab, point at
 `dispute-split-75-25 — escrow #2, 4 XLM`. Click the `resolve:` link, or
 switch to its pre-loaded tab.
 
-> "Escrow two covers the unhappy path: four XLM, the buyer disputed with
-> a reason hash recorded on-chain, and the arbiter split it seventy-five
-> twenty-five. The arbiter's power is narrow by design — it can only
-> split an escrow that's actually in dispute. It can't touch undisputed
-> funds, and there's no admin key anywhere in the contract."
+> "Escrow two covers the unhappy path: four XLM, the buyer disputed, and
+> the arbiter split it seventy-five twenty-five. The arbiter is a named,
+> trusted party — but only for a disputed escrow. It can't touch
+> undisputed funds, there's no admin key over those. And escrow three
+> shows the liveness fallback live: two XLM, the buyer disputed, the
+> arbiter never resolved, the twenty-five-second dispute window lapsed,
+> and an unrelated keeper called claim_timeout for a fifty-fifty split.
+> A missing arbiter can't lock funds forever."
 
 ### 2:05–2:30 — Trust model and honest limits
 
@@ -137,11 +143,12 @@ switch to its pre-loaded tab.
 proof section. Either is fine; don't hunt for a page.
 
 > "What do you have to trust? The contract code, the arbiter only when
-> there's a dispute, and your own keys. The deliverable content never
-> touches the chain — only hashes do — though the metadata, parties,
-> amount, and timing, is public. And to be straight about the limits:
-> this is unaudited and testnet-only, and the contract can't judge
-> quality. That's what the review window and the arbiter are for."
+> there's a dispute, and your own keys. Bundle contents never touch the
+> chain — only hashes do — though metadata, parties, amount, and timing
+> is public. Straight about limits: unaudited, testnet-only,
+> demonstrated with XLM, and the contract can't judge quality or verify
+> the bundle for you. That's the buyer's verification, the review
+> window, and the arbiter."
 
 ### 2:30–2:45 — Closing
 
@@ -174,24 +181,25 @@ repo root, with Node 22+ and dependencies installed (`npm install`):
 
 ```sh
 cp proof.json proof.backup.json   # see warning below
-CONTRACT_ID=CBI3DU7JNQI74T3IH5LAICLZCX4Z6FSSRSIA7QOY46G3VNBSHOLLYMZT node src/demo.mjs
+CONTRACT_ID=CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA node src/demo.mjs
 ```
 
-What happens: three fresh accounts are created and funded via Friendbot,
-then the same three scenarios run against the same contract — 5 XLM
-happy path, 3 XLM ghosting (includes a real 32-second wait for the 25s
-review window to lapse), 4 XLM dispute split 75/25. That's 13
-transactions plus the wait, so budget roughly **1.5–3 minutes** depending
+What happens: four fresh accounts are created and funded via Friendbot,
+then the same four scenarios run against the same contract — 5 XLM
+happy path, 3 XLM ghosting, 4 XLM dispute split 75/25, 2 XLM
+arbiter-disappears timeout split (includes two real 32-second waits).
+That's 18 transactions plus the waits, so budget roughly **2–4 minutes** depending
 on testnet and Friendbot speed; it can take longer, and Friendbot
 rate-limiting is the usual reason. Console lines to narrate over:
 `funded …`, `happy path done …`, `waiting out 25s review window…`,
-`ghosting done …`, `dispute done …`, `proof.json written`.
+`ghosting done …`, `dispute done …`, `arbiter-timeout done …`,
+`proof.json written`.
 
 > **Warning — `proof.json` gets overwritten.** The demo writes a new
 > `proof.json` when it finishes. The commitment stays the same (same
-> sample report), but the parties, bundle hash, transaction hashes, and
+> sample report), but the parties, bundle hashes, transaction hashes, and
 > escrow IDs all change — IDs keep counting up on the same contract, so
-> the new escrows won't be #0/#1/#2. That's why the `cp` backup comes
+> the new escrows won't be #0/#1/#2/#3. That's why the `cp` backup comes
 > first: restore it afterwards with `mv proof.backup.json proof.json`
 > if you want the repo and viewer to keep showing the original run.
 > Don't commit or push the overwritten file unless you mean to replace

@@ -42,6 +42,7 @@ impl Fixture {
             &1_003_600, // fund within 1h
             &1_086_400, // reveal within 1d
             &3_600,     // 1h review window
+            &7_200,     // 2h dispute window
         )
     }
     fn balance(&self, who: &Address) -> i128 {
@@ -154,7 +155,7 @@ fn invalid_creation_is_rejected() {
     assert_eq!(
         f.client.try_create(
             &f.seller, &f.seller, &f.arbiter, &f.token_id, &100, &h, &h,
-            &1_003_600, &1_086_400, &3_600,
+            &1_003_600, &1_086_400, &3_600, &7_200,
         ),
         Err(Ok(Error::InvalidParties))
     );
@@ -162,7 +163,7 @@ fn invalid_creation_is_rejected() {
     assert_eq!(
         f.client.try_create(
             &f.seller, &f.buyer, &f.arbiter, &f.token_id, &0, &h, &h,
-            &1_003_600, &1_086_400, &3_600,
+            &1_003_600, &1_086_400, &3_600, &7_200,
         ),
         Err(Ok(Error::InvalidAmount))
     );
@@ -170,7 +171,7 @@ fn invalid_creation_is_rejected() {
     assert_eq!(
         f.client.try_create(
             &f.seller, &f.buyer, &f.arbiter, &f.token_id, &100, &h, &h,
-            &1_086_400, &1_003_600, &3_600,
+            &1_086_400, &1_003_600, &3_600, &7_200,
         ),
         Err(Ok(Error::InvalidDeadlines))
     );
@@ -250,4 +251,138 @@ fn conservation_across_many_escrows() {
     // Every stroop accounted for: buyer + seller == initial mint.
     assert_eq!(f.balance(&f.buyer) + f.balance(&f.seller), 10_000);
     assert_eq!(f.balance(&f.seller), 100 + 200 + 150 + 500);
+}
+
+#[test]
+fn arbiter_never_resolves_falls_back_to_half_split() {
+    let f = setup();
+    let id = f.create(1_001);
+    f.client.fund(&id);
+    f.reveal(id);
+    f.client
+        .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
+    // Reason hash is stored; dispute deadline is set.
+    let e = f.client.get(&id);
+    assert_eq!(e.reason_hash, BytesN::from_array(&f.env, &[5u8; 32]));
+    assert!(e.dispute_deadline > 0);
+    // Too early, and exactly at the deadline: fallback must refuse
+    // (timeout is strictly after the deadline, like the other paths).
+    assert_eq!(
+        f.client.try_claim_timeout(&id),
+        Err(Ok(Error::DeadlineNotReached))
+    );
+    f.advance(7_200);
+    assert_eq!(
+        f.client.try_claim_timeout(&id),
+        Err(Ok(Error::DeadlineNotReached))
+    );
+    f.advance(1);
+    assert_eq!(f.client.claim_timeout(&id), Status::Split);
+    // floor(1001/2) = 500 to seller, remainder 501 to buyer.
+    assert_eq!(f.balance(&f.seller), 500);
+    assert_eq!(f.balance(&f.buyer), 10_000 - 1_001 + 501);
+    // Terminal: arbiter can no longer resolve, no double settlement.
+    assert_eq!(
+        f.client.try_resolve(&id, &10_000),
+        Err(Ok(Error::WrongStatus))
+    );
+    assert_eq!(
+        f.client.try_claim_timeout(&id),
+        Err(Ok(Error::WrongStatus))
+    );
+}
+
+#[test]
+fn arbiter_resolves_before_dispute_deadline_normally() {
+    let f = setup();
+    let id = f.create(400);
+    f.client.fund(&id);
+    f.reveal(id);
+    f.client
+        .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
+    f.advance(7_199);
+    f.client.resolve(&id, &2_500);
+    assert_eq!(f.client.get(&id).status, Status::Split);
+    assert_eq!(f.balance(&f.seller), 100);
+}
+
+#[test]
+fn invalid_split_and_amounts_are_rejected() {
+    let f = setup();
+    let id = f.create(100);
+    f.client.fund(&id);
+    f.reveal(id);
+    f.client
+        .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
+    assert_eq!(
+        f.client.try_resolve(&id, &10_001),
+        Err(Ok(Error::InvalidSplit))
+    );
+    // Double dispute is rejected.
+    assert_eq!(
+        f.client
+            .try_dispute(&id, &BytesN::from_array(&f.env, &[6u8; 32])),
+        Err(Ok(Error::WrongStatus))
+    );
+    // Negative amount and zero windows are rejected at creation.
+    let h = BytesN::from_array(&f.env, &[7u8; 32]);
+    assert_eq!(
+        f.client.try_create(
+            &f.seller, &f.buyer, &f.arbiter, &f.token_id, &-5, &h, &h,
+            &1_003_600, &1_086_400, &3_600, &7_200,
+        ),
+        Err(Ok(Error::InvalidAmount))
+    );
+    assert_eq!(
+        f.client.try_create(
+            &f.seller, &f.buyer, &f.arbiter, &f.token_id, &100, &h, &h,
+            &1_003_600, &1_086_400, &0, &7_200,
+        ),
+        Err(Ok(Error::InvalidDeadlines))
+    );
+    assert_eq!(
+        f.client.try_create(
+            &f.seller, &f.buyer, &f.arbiter, &f.token_id, &100, &h, &h,
+            &1_003_600, &1_086_400, &3_600, &0,
+        ),
+        Err(Ok(Error::InvalidDeadlines))
+    );
+    // Arbiter must differ from both parties.
+    assert_eq!(
+        f.client.try_create(
+            &f.seller, &f.buyer, &f.buyer, &f.token_id, &100, &h, &h,
+            &1_003_600, &1_086_400, &3_600, &7_200,
+        ),
+        Err(Ok(Error::InvalidParties))
+    );
+}
+
+#[test]
+fn deadline_boundaries_are_strictly_after() {
+    // Fund exactly at fund_deadline is allowed; one second later is not.
+    let f = setup();
+    let id = f.create(100);
+    f.advance(3_600);
+    f.client.fund(&id);
+    // Reveal exactly at reveal_deadline (created at 1_000_000, +86_400).
+    f.advance(86_400 - 3_600);
+    f.reveal(id);
+    // Dispute exactly at review_deadline is allowed.
+    f.advance(3_600);
+    f.client
+        .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
+    assert_eq!(f.client.get(&id).status, Status::Disputed);
+
+    // Timeout exactly at review_deadline refuses; +1s releases.
+    let f2 = setup();
+    let id2 = f2.create(100);
+    f2.client.fund(&id2);
+    f2.reveal(id2);
+    f2.advance(3_600);
+    assert_eq!(
+        f2.client.try_claim_timeout(&id2),
+        Err(Ok(Error::DeadlineNotReached))
+    );
+    f2.advance(1);
+    assert_eq!(f2.client.claim_timeout(&id2), Status::Released);
 }

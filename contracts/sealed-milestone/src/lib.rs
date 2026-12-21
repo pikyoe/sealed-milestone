@@ -8,7 +8,10 @@
 //! window. Silence has a price on both sides:
 //!   - seller never reveals  -> buyer is refunded after the reveal deadline
 //!   - buyer never responds  -> seller is paid after the review deadline
-//! An arbiter only acts on dispute and may split the funds.
+//! An arbiter only acts on dispute and may split the funds. If the
+//! arbiter never resolves within `dispute_window`, anyone may call
+//! `claim_timeout` for a neutral 50/50 split, so a missing arbiter
+//! cannot lock funds forever (see docs/THREAT_MODEL.md).
 //!
 //! The contract never sees plaintext. Confidentiality is handled off-chain
 //! (X25519 + AES-256-GCM sealed bundle, see `src/seal.mjs`); the chain
@@ -51,6 +54,14 @@ pub struct Escrow {
     pub reveal_deadline: u64,
     pub review_window: u64,
     pub review_deadline: u64,
+    /// Seconds the arbiter has to resolve a dispute before the
+    /// permissionless 50/50 fallback unlocks.
+    pub dispute_window: u64,
+    /// Set on dispute: dispute time + dispute_window. 0 before dispute.
+    pub dispute_deadline: u64,
+    /// SHA-256 of the buyer's dispute reason (set on dispute, else zero).
+    /// This commits to a reason; it does not prove the reason is true.
+    pub reason_hash: BytesN<32>,
     pub created_at: u64,
 }
 
@@ -137,6 +148,7 @@ impl SealedMilestone {
         fund_deadline: u64,
         reveal_deadline: u64,
         review_window: u64,
+        dispute_window: u64,
     ) -> Result<u64, Error> {
         seller.require_auth();
         if buyer == seller || arbiter == seller || arbiter == buyer {
@@ -146,7 +158,7 @@ impl SealedMilestone {
             return Err(Error::InvalidAmount);
         }
         let now = env.ledger().timestamp();
-        if fund_deadline <= now || reveal_deadline <= fund_deadline || review_window == 0 {
+        if fund_deadline <= now || reveal_deadline <= fund_deadline || review_window == 0 || dispute_window == 0 {
             return Err(Error::InvalidDeadlines);
         }
         let id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(0);
@@ -168,6 +180,9 @@ impl SealedMilestone {
             reveal_deadline,
             review_window,
             review_deadline: 0,
+            dispute_window,
+            dispute_deadline: 0,
+            reason_hash: BytesN::from_array(&env, &[0u8; 32]),
             created_at: now,
         };
         save(&env, id, &escrow);
@@ -254,9 +269,12 @@ impl SealedMilestone {
         if escrow.status != Status::Revealed {
             return Err(Error::WrongStatus);
         }
-        if env.ledger().timestamp() > escrow.review_deadline {
+        let now = env.ledger().timestamp();
+        if now > escrow.review_deadline {
             return Err(Error::DeadlinePassed);
         }
+        escrow.reason_hash = reason_hash;
+        escrow.dispute_deadline = now + escrow.dispute_window;
         escrow.status = Status::Disputed;
         save(&env, id, &escrow);
         emit(&env, id, &escrow);
@@ -291,9 +309,12 @@ impl SealedMilestone {
     }
 
     /// Permissionless timeout settlement — anyone (a keeper, either party)
-    /// can call this once a deadline has passed:
+    /// may *execute* this once a deadline has passed; the caller never
+    /// receives the funds. Beneficiaries are fixed by the state:
     ///   Funded   + reveal deadline passed  -> refund buyer
     ///   Revealed + review deadline passed  -> release to seller
+    ///   Disputed + dispute deadline passed -> 50/50 split (arbiter
+    ///     liveness fallback; seller gets floor(amount/2), buyer rest)
     pub fn claim_timeout(env: Env, id: u64) -> Result<Status, Error> {
         let mut escrow = load(&env, id)?;
         let now = env.ledger().timestamp();
@@ -312,7 +333,19 @@ impl SealedMilestone {
                 emit(&env, id, &escrow);
                 Ok(Status::Released)
             }
-            Status::Funded | Status::Revealed => Err(Error::DeadlineNotReached),
+            Status::Disputed if now > escrow.dispute_deadline => {
+                let seller_amount = escrow.amount / 2;
+                let buyer_amount = escrow.amount - seller_amount;
+                escrow.status = Status::Split;
+                save(&env, id, &escrow);
+                pay(&env, &escrow, &escrow.seller.clone(), seller_amount);
+                pay(&env, &escrow, &escrow.buyer.clone(), buyer_amount);
+                emit(&env, id, &escrow);
+                Ok(Status::Split)
+            }
+            Status::Funded | Status::Revealed | Status::Disputed => {
+                Err(Error::DeadlineNotReached)
+            }
             _ => Err(Error::WrongStatus),
         }
     }

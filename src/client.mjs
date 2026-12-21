@@ -72,7 +72,7 @@ export class SealedMilestoneClient {
   }
 
   create(seller, { buyer, arbiter, token, amount, deliverableHash, termsHash,
-                   fundDeadline, revealDeadline, reviewWindow }) {
+                   fundDeadline, revealDeadline, reviewWindow, disputeWindow = 14 * 86400 }) {
     return this.invoke(seller, "create", [
       nativeToScVal(seller.publicKey(), { type: "address" }),
       nativeToScVal(buyer, { type: "address" }),
@@ -84,6 +84,7 @@ export class SealedMilestoneClient {
       nativeToScVal(BigInt(fundDeadline), { type: "u64" }),
       nativeToScVal(BigInt(revealDeadline), { type: "u64" }),
       nativeToScVal(BigInt(reviewWindow), { type: "u64" }),
+      nativeToScVal(BigInt(disputeWindow), { type: "u64" }),
     ]);
   }
   fund(buyer, id) { return this.invoke(buyer, "fund", [nativeToScVal(BigInt(id), { type: "u64" })]); }

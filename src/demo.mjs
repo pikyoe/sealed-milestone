@@ -1,99 +1,157 @@
-// End-to-end testnet demo: three escrows, three endings.
-//   1. happy path   — fund, reveal, buyer opens bundle, accept
-//   2. buyer ghosts — fund, reveal, review window lapses, keeper releases
-//   3. dispute      — fund, reveal, dispute, arbiter splits 75/25
+// End-to-end testnet demo: four escrows, four endings, v2 bundles.
+//   1. happy path        — fund, reveal v2 bundle, buyer verifies, accept
+//   2. buyer ghosts      — fund, reveal, review window lapses, keeper releases
+//   3. dispute           — fund, reveal, dispute, arbiter splits 75/25
+//   4. arbiter disappears— fund, reveal, dispute, dispute window lapses,
+//                          third party claim_timeout splits 50/50
+// Bundles are sealed AFTER create (escrowId known) with full v2 context
+// {escrowId, seller, buyer, commitment, termsHash}; buyer verifies the
+// bundle hash + context + commitment before accept/dispute decisions.
 // Requires CONTRACT_ID env. Writes proof.json (public data only).
 import { readFileSync, writeFileSync } from "node:fs";
 import { SealedMilestoneClient, TESTNET, friendbot, Keypair } from "./client.mjs";
-import { generateSealKeypair, seal, open, sha256hex } from "./seal.mjs";
+import { generateSealKeypair, seal, open, sha256hex, verifyBundleHash } from "./seal.mjs";
 
 const contractId = process.env.CONTRACT_ID;
 if (!contractId) throw new Error("set CONTRACT_ID");
 const client = new SealedMilestoneClient(contractId);
 const now = () => Math.floor(Date.now() / 1000);
 const XLM = 10_000_000n;
-const proof = { contractId, network: "testnet", scenarios: [] };
+const STATUSES = ["Proposed","Funded","Revealed","Disputed","Released","Refunded","Split","Cancelled"];
+const proof = {
+  contractId, network: "testnet",
+  version: "v2 context-bound bundles + arbiter-timeout fallback",
+  scenarios: [],
+};
 
 const seller = Keypair.random();
 const buyer = Keypair.random();
 const arbiter = Keypair.random();
-for (const kp of [seller, buyer, arbiter]) await friendbot(kp.publicKey());
+const keeper = Keypair.random(); // unrelated third party for permissionless timeouts
+for (const kp of [seller, buyer, arbiter, keeper]) await friendbot(kp.publicKey());
 proof.parties = {
-  seller: seller.publicKey(), buyer: buyer.publicKey(), arbiter: arbiter.publicKey(),
+  seller: seller.publicKey(), buyer: buyer.publicKey(),
+  arbiter: arbiter.publicKey(), keeper: keeper.publicKey(),
 };
 console.log("funded", proof.parties);
 
 const report = readFileSync(new URL("../examples/sample-report.md", import.meta.url));
 const terms = readFileSync(new URL("../examples/terms.md", import.meta.url));
+const commitment = sha256hex(report);
+const termsHash = sha256hex(terms);
 const buyerSeal = generateSealKeypair();
-const bundle = seal(report, buyerSeal.publicKey);
+proof.commitment = commitment;
+proof.termsHash = termsHash;
 
-async function newEscrow(amountXlm, reviewWindow) {
+async function newEscrow(amountXlm, reviewWindow, disputeWindow = 14 * 86400) {
   const r = await client.create(seller, {
     buyer: buyer.publicKey(), arbiter: arbiter.publicKey(),
     token: TESTNET.xlmSac, amount: BigInt(amountXlm) * XLM,
-    deliverableHash: bundle.commitment, termsHash: sha256hex(terms),
-    fundDeadline: now() + 3600, revealDeadline: now() + 7200, reviewWindow,
+    deliverableHash: commitment, termsHash,
+    fundDeadline: now() + 3600, revealDeadline: now() + 7200,
+    reviewWindow, disputeWindow,
   });
-  return { id: Number(r.value), createTx: r.hash };
+  const id = Number(r.value);
+  // Seal after create so the v2 context can bind the real escrowId.
+  const context = {
+    escrowId: String(id), seller: seller.publicKey(), buyer: buyer.publicKey(),
+    commitment, termsHash,
+  };
+  const bundle = seal(report, buyerSeal.publicKey, context);
+  if (bundle.v !== 2 || !verifyBundleHash(bundle)) throw new Error("v2 bundle seal failed");
+  return { id, createTx: r.hash, bundle, context };
 }
 
-// 1. Happy path
+function buyerVerify(bundle, context) {
+  if (!verifyBundleHash(bundle)) throw new Error("bundleHash mismatch");
+  const opened = open(bundle, buyerSeal.privateKey, commitment, context);
+  if (!opened.equals(report)) throw new Error("bundle plaintext mismatch");
+  return true;
+}
+
+async function finalStatus(id) {
+  const state = await client.get(buyer.publicKey(), id);
+  return STATUSES[state.status] ?? state.status;
+}
+
+// 1. Happy path — buyer verifies before accept
 {
-  const { id, createTx } = await newEscrow(5, 3600);
+  const { id, createTx, bundle, context } = await newEscrow(5, 3600);
   const fund = await client.fund(buyer, id);
   const reveal = await client.reveal(seller, id, bundle.bundleHash);
-  const opened = open(bundle, buyerSeal.privateKey, bundle.commitment);
-  if (!opened.equals(report)) throw new Error("bundle mismatch");
+  buyerVerify(bundle, context);
   const accept = await client.accept(buyer, id);
-  const state = await client.get(buyer.publicKey(), id);
   proof.scenarios.push({
-    name: "happy-path", escrowId: id, amountXlm: 5,
+    name: "happy-path", escrowId: id, amountXlm: 5, bundleVersion: 2,
+    bundleHash: bundle.bundleHash, buyerVerifiedBeforeAccept: true,
     txs: { create: createTx, fund: fund.hash, reveal: reveal.hash, accept: accept.hash },
-    finalStatus: ["Proposed","Funded","Revealed","Disputed","Released","Refunded","Split","Cancelled"][state.status] ?? state.status,
+    finalStatus: await finalStatus(id),
   });
   console.log("happy path done", id, accept.hash);
 }
 
 // 2. Buyer ghosting -> permissionless timeout release (25s review window)
 {
-  const { id, createTx } = await newEscrow(3, 25);
+  const { id, createTx, bundle } = await newEscrow(3, 25);
   const fund = await client.fund(buyer, id);
   const reveal = await client.reveal(seller, id, bundle.bundleHash);
   console.log("waiting out 25s review window…");
   await new Promise((r) => setTimeout(r, 32_000));
-  const timeout = await client.claimTimeout(arbiter, id); // anyone may call
-  const state = await client.get(buyer.publicKey(), id);
+  const timeout = await client.claimTimeout(keeper, id); // anyone may call
   proof.scenarios.push({
-    name: "buyer-ghosting-auto-release", escrowId: id, amountXlm: 3,
+    name: "buyer-ghosting-auto-release", escrowId: id, amountXlm: 3, bundleVersion: 2,
+    bundleHash: bundle.bundleHash,
     txs: { create: createTx, fund: fund.hash, reveal: reveal.hash, claimTimeout: timeout.hash },
-    finalStatus: ["Proposed","Funded","Revealed","Disputed","Released","Refunded","Split","Cancelled"][state.status] ?? state.status,
+    finalStatus: await finalStatus(id),
   });
   console.log("ghosting done", id, timeout.hash);
 }
 
 // 3. Dispute -> arbiter split 75/25
 {
-  const { id, createTx } = await newEscrow(4, 3600);
+  const { id, createTx, bundle, context } = await newEscrow(4, 3600);
   const fund = await client.fund(buyer, id);
   const reveal = await client.reveal(seller, id, bundle.bundleHash);
-  const dispute = await client.dispute(
-    buyer, id, sha256hex(Buffer.from("PoC does not reproduce on current build")),
-  );
+  buyerVerify(bundle, context);
+  const reasonHash = sha256hex(Buffer.from("PoC does not reproduce on current build"));
+  const dispute = await client.dispute(buyer, id, reasonHash);
   const resolve = await client.resolve(arbiter, id, 7500);
-  const state = await client.get(buyer.publicKey(), id);
   proof.scenarios.push({
-    name: "dispute-split-75-25", escrowId: id, amountXlm: 4,
+    name: "dispute-split-75-25", escrowId: id, amountXlm: 4, bundleVersion: 2,
+    bundleHash: bundle.bundleHash, reasonHash,
     txs: {
       create: createTx, fund: fund.hash, reveal: reveal.hash,
       dispute: dispute.hash, resolve: resolve.hash,
     },
-    finalStatus: ["Proposed","Funded","Revealed","Disputed","Released","Refunded","Split","Cancelled"][state.status] ?? state.status,
+    finalStatus: await finalStatus(id),
   });
   console.log("dispute done", id, resolve.hash);
 }
 
-proof.commitment = bundle.commitment;
-proof.bundleHash = bundle.bundleHash;
-writeFileSync(new URL("../proof.json", import.meta.url), JSON.stringify(proof, null, 2));
-console.log("proof.json written");
+// 4. Arbiter disappears -> dispute window (25s) lapses -> 50/50 fallback
+{
+  const { id, createTx, bundle, context } = await newEscrow(2, 3600, 25);
+  const fund = await client.fund(buyer, id);
+  const reveal = await client.reveal(seller, id, bundle.bundleHash);
+  buyerVerify(bundle, context);
+  const reasonHash = sha256hex(Buffer.from("Deliverable incomplete; arbiter unreachable in demo"));
+  const dispute = await client.dispute(buyer, id, reasonHash);
+  console.log("waiting out 25s dispute window (arbiter silent)…");
+  await new Promise((r) => setTimeout(r, 32_000));
+  const timeout = await client.claimTimeout(keeper, id); // third party, not a beneficiary
+  proof.scenarios.push({
+    name: "arbiter-disappears-timeout-split-50-50", escrowId: id, amountXlm: 2,
+    bundleVersion: 2, bundleHash: bundle.bundleHash, reasonHash, disputeWindowSeconds: 25,
+    txs: {
+      create: createTx, fund: fund.hash, reveal: reveal.hash,
+      dispute: dispute.hash, claimTimeout: timeout.hash,
+    },
+    finalStatus: await finalStatus(id),
+  });
+  console.log("arbiter-timeout done", id, timeout.hash);
+}
+
+proof.bundleHashes = proof.scenarios.map((s) => s.bundleHash);
+proof.txCount = proof.scenarios.reduce((n, s) => n + Object.keys(s.txs).length, 0);
+writeFileSync(new URL("../proof.json", import.meta.url), JSON.stringify(proof, null, 2) + "\n");
+console.log("proof.json written", proof.txCount, "scenario txs");
