@@ -5,7 +5,7 @@
 escrow, reveal a sealed bundle — silence releases or refunds
 automatically. **Unaudited, testnet only.**
 
-[![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar_testnet-blue)](https://stellar.expert/explorer/testnet/tx/5eae5a24199d0d626606ad695df9cee5e3da8ee90211f4e2f0010f852bf818d6)
+[![Network: Stellar testnet](https://img.shields.io/badge/network-Stellar_testnet-blue)](https://stellar.expert/explorer/testnet/tx/6a431dca3f6f66348c38d570c2c1dbd3818042e9967f4d88771452d5e9b76435)
 [![Status: unaudited](https://img.shields.io/badge/status-unaudited-red)](#security-notes)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
@@ -13,7 +13,7 @@ Built for **Stellar Hacks: Full Orbit** (DoraHacks, Dec 2026).
 
 - **Live proof viewer:** https://pikyoe.github.io/sealed-milestone/web/
 - **Demo script (2–3 min):** [docs/DEMO.md](docs/DEMO.md)
-- **Contract (testnet):** `CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA`
+- **Contract (testnet):** `CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6`
 
 > Per-request payments let agents pay. SealedMilestone covers the other
 > half: negotiated, confidential work where *showing the deliverable* is
@@ -81,8 +81,8 @@ escrow is explicit trusted authority — see
 ## Testnet proof
 
 Real transactions on Stellar testnet, not a simulation. Contract
-`CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA`, deployed in
-tx [`5eae5a24…`](https://stellar.expert/explorer/testnet/tx/5eae5a24199d0d626606ad695df9cee5e3da8ee90211f4e2f0010f852bf818d6).
+`CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6`, deployed in
+tx [`6a431dca…`](https://stellar.expert/explorer/testnet/tx/6a431dca3f6f66348c38d570c2c1dbd3818042e9967f4d88771452d5e9b76435).
 All four scenarios used v2 context-bound bundles and the same deliverable, the same deliverable,
 [`examples/sample-report.md`](examples/sample-report.md), whose SHA-256
 commitment is
@@ -91,10 +91,10 @@ commitment is
 
 | Scenario | Escrow | Amount | What happened | Final tx | Result |
 |---|---|---|---|---|---|
-| Happy path | #0 | 5 XLM | create → fund → reveal → buyer verified v2 bundle hash/context/commitment → accept | [`accept`](https://stellar.expert/explorer/testnet/tx/734410531ea087a77994de710316462741646e88456e95bc38f5282dcc2cafd3) | `Released` |
-| Buyer ghosting | #1 | 3 XLM | create → fund → reveal → 25s review window lapsed in silence → unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/2140f5283b4e9d9b88862bd8e102c015c5c29268cb8839cf0e93758fc85f0562) | `Released` |
-| Dispute | #2 | 4 XLM | create → fund → reveal → buyer verified bundle, disputed with stored reason hash → arbiter resolved 7500 bps to seller | [`resolve`](https://stellar.expert/explorer/testnet/tx/56eb8987c190ce61c491914a5cbd1fc4d7c0eaef1c3ec1d22b4a992728922102) | `Split` (75/25) |
-| Arbiter disappears | #3 | 2 XLM | create → fund → reveal → buyer disputed → 25s dispute window lapsed, arbiter silent → unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/785e3832c2b473d592e27df85ffc5217f08c0d3f8ce800a5bec581c3b759c1b2) | `Split` (50/50) |
+| Happy path | #0 | 5 XLM | create → fund → reveal → buyer verified v2 bundle hash/context/commitment → accept | [`accept`](https://stellar.expert/explorer/testnet/tx/d88cd825752b3237bcf88821abecb3f8216e1fe9aa4759aa1c1c8466f78199af) | `Released` |
+| Buyer ghosting | #1 | 3 XLM | create → fund → reveal → 25s review window lapsed in silence → unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/d7e7cae5fc7616beee85640e24d1d1894aec577f80ba5d4513ff97af4a2ff279) | `Released` |
+| Dispute | #2 | 4 XLM | create → fund → reveal → buyer verified bundle, disputed with stored reason hash → arbiter resolved 7500 bps to seller | [`resolve`](https://stellar.expert/explorer/testnet/tx/8dd4e7274c81c62f2f416543dc34b6c05bf9a917d44b11c7a45feb32aca86a23) | `Split` (75/25) |
+| Arbiter disappears | #3 | 2 XLM | create → fund → reveal → buyer disputed → 25s dispute window lapsed, arbiter silent → unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/31a668353218f1a7bd07c89aa6f4b416abd5bd4352c9315da37858033ae5646a) | `Split` (50/50) |
 
 The 18 transactions are the total across the four scenarios (4 + 4 +
 5 + 5), not one happy path. Every transaction is listed in
