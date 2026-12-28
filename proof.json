@@ -1,5 +1,5 @@
 {
-  "contractId": "CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA",
+  "contractId": "CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6",
   "network": "testnet",
   "version": "v2 context-bound bundles + arbiter-timeout fallback",
   "scenarios": [
@@ -8,13 +8,13 @@
       "escrowId": 0,
       "amountXlm": 5,
       "bundleVersion": 2,
-      "bundleHash": "99dd6dad8c4fd0f7401c3d0c0ae563156d3eb5ad62940e9c6f5e3c3f2c38f85b",
+      "bundleHash": "7c71e0ed358fd158b6c2ac775f1a42a07e05d543afda6de667aa85ae14974761",
       "buyerVerifiedBeforeAccept": true,
       "txs": {
-        "create": "727e332964501a13f69796c3b104d363e9f68cae62cef554938a51108a2a7e77",
-        "fund": "8dd2158dad66b2772c6a7ad2552082737c09ca70acc89811efc97079ab336b28",
-        "reveal": "c5b5b19aef3b75736da1446e56e6596d306de070832e1a96824e6b4c500a2743",
-        "accept": "734410531ea087a77994de710316462741646e88456e95bc38f5282dcc2cafd3"
+        "create": "48a79e54602b8bab9bcc9c9601c7c089b5f1950f6bbb4d39680ca829a378fe78",
+        "fund": "9daba166cbb349fb5801ef39522a13ba80b6bd871ad09faf6783a1743c573b6c",
+        "reveal": "c8b98e0fcb48b0573c3feaf6c0dc4ae71c727a5dffe26789bb32848014919846",
+        "accept": "d88cd825752b3237bcf88821abecb3f8216e1fe9aa4759aa1c1c8466f78199af"
       },
       "finalStatus": "Released"
     },
@@ -23,12 +23,12 @@
       "escrowId": 1,
       "amountXlm": 3,
       "bundleVersion": 2,
-      "bundleHash": "8091b4341589ec2c1fd76d6ddd02ca7832769671eef584184aaf3151085ca27f",
+      "bundleHash": "4bc774301ce8b49d26bb20c33081673e40e35634b6184879164d7177f4863a18",
       "txs": {
-        "create": "0a0418df94e66e30b23c585da2392c5f09b69963222054e4f8abf976b9d0f174",
-        "fund": "a1e845f8cefc9fca020f08283fa49e7104413f69747e4a86f2bcc592adefe6bb",
-        "reveal": "233fe9c10510a93eb97ad5a1fe94faec6f77441fdd79d8540f19169708915d69",
-        "claimTimeout": "2140f5283b4e9d9b88862bd8e102c015c5c29268cb8839cf0e93758fc85f0562"
+        "create": "7387822845abd06c3b7dc462e551b0b32ab2acc5690109e0f27d475f42ae4e99",
+        "fund": "52e37de5333ca3c094857f143266c25dfb689bda968c806dede4a23d968fb408",
+        "reveal": "82a1860f54626d0f9fdf7dca3dac9522bd591a453f81b7b56dc2543870908c68",
+        "claimTimeout": "d7e7cae5fc7616beee85640e24d1d1894aec577f80ba5d4513ff97af4a2ff279"
       },
       "finalStatus": "Released"
     },
@@ -37,14 +37,14 @@
       "escrowId": 2,
       "amountXlm": 4,
       "bundleVersion": 2,
-      "bundleHash": "592f49e2f44a3f7b7beb525b0ae0de5e1314a96240418aa1ed6d71c932048f04",
+      "bundleHash": "10f31d54ffd810dc9e6ab615ca6ad6a027acc8e8b35a18758800445cdf67d433",
       "reasonHash": "2d36d39a6ae363864ffdc31253eb67f2d41999c69a9036dca6dcd6cde75e30c4",
       "txs": {
-        "create": "6414e9030cbbca36b5ba99492e4482124d29d104e257af852a9eb4edb75bc25d",
-        "fund": "a0834805670bceb57b30aae3ecc0e5ed893d82d9721c012a6f92d505a82fc127",
-        "reveal": "1969696ec55d3a78950454146262e09f62971f86a79c8862fa259fb3cd4bf55f",
-        "dispute": "e946cf49345e56bdb85561c6cac6d210aa17b3fd12406be4ba9acc7be2c3bb7b",
-        "resolve": "56eb8987c190ce61c491914a5cbd1fc4d7c0eaef1c3ec1d22b4a992728922102"
+        "create": "3c141bf73144bb1340b8d687a05dabc80c695ff7e1d022a8ce7ff449708fce7a",
+        "fund": "09be547a8b036c29929a23e8ffaf48236ce2dd6414fa22fb45fb58d81b905ec7",
+        "reveal": "5f49ddb0d4280be6c2bd8efd20318bba0a8ef2f2ed308ba76c3559aa9a000552",
+        "dispute": "0a54a9f380659ef7f7e1cd38fa66785f9200935171b140af5821fc3346e6d328",
+        "resolve": "8dd4e7274c81c62f2f416543dc34b6c05bf9a917d44b11c7a45feb32aca86a23"
       },
       "finalStatus": "Split"
     },
@@ -53,32 +53,32 @@
       "escrowId": 3,
       "amountXlm": 2,
       "bundleVersion": 2,
-      "bundleHash": "4c0196c2492a29b9639ea6d3bac23e67bf83a59f547aa0666ee70aea0759e458",
+      "bundleHash": "51febd1dc50ee75ee0b65acbced875ef9c2e8243bd13adce1939f460b03c3aa3",
       "reasonHash": "5c0451a654f863a2933563d350ed34a183114248e4a1381be798c2a6ff863dd6",
       "disputeWindowSeconds": 25,
       "txs": {
-        "create": "be69aa1fca1389a402756b0d3a0ca575b03ce7b419d586f02e644985d67aa240",
-        "fund": "c947a20ce21b996feb4877ece4b929b70031cf3235784db6e55f146ae2b11d54",
-        "reveal": "a2ec256a86b8e669d6a9edbb843a218526a4475cfa94de819b101b37b3cb0598",
-        "dispute": "628313e4cde28e1edda7c7265caa641894f077671707fc9a2a5695f3f8245be4",
-        "claimTimeout": "785e3832c2b473d592e27df85ffc5217f08c0d3f8ce800a5bec581c3b759c1b2"
+        "create": "6fc8e2b44d321b484d1814db5d9fea3395f6598a3699b0f5add624f02b2c8b32",
+        "fund": "4d5953e9fbb7983747369d95e7d6bd7d5c95f5079fafb37331602aba9f790686",
+        "reveal": "639d86562a56c1187a599dbd89cd91b8e237224a55cfd75d872eeb4d3e859488",
+        "dispute": "cc2f0136dd6e0960da60550442e9ac8c49044fa97a9dbeacbc69b9e926c30b65",
+        "claimTimeout": "31a668353218f1a7bd07c89aa6f4b416abd5bd4352c9315da37858033ae5646a"
       },
       "finalStatus": "Split"
     }
   ],
   "parties": {
-    "seller": "GC3SKHHFD4ITNIZDKI5QM2N4UXZMLDZUERL637HG6NWQ24T5YMAW6FEC",
-    "buyer": "GDYEUJ6PFFCOIRCUIOO2D2YIVC4UILBY4DEAR4CYSSBUQ5543LEFNR6H",
-    "arbiter": "GCENHPSLIL6EMQMMEDWS7H32LAEY2KJQSS3H44GCPMVWMZDNW7CNFHI5",
-    "keeper": "GAG6EYOFCYWIPWDSSE4UPHLBFJR447YS2SNP4OPCJFPB6YAKHPQPMX6U"
+    "seller": "GDPGAZRHR5276GVSMTRHMHKPOCI7CP5FFEQCQ23EVJKPHLTKCPEWX4DB",
+    "buyer": "GAGWXYH7X5JOKWRG37G7HABMBWN6B6EYSTNS7I6RJXBSJEHMRCFELUN4",
+    "arbiter": "GBKISYATKRPWXCE3QD2ELC4EFHHYOKLD4PB6PCSSG5UCCWGUHMN4M2EX",
+    "keeper": "GBRD2AI5XNRDD4N2SLSL7ZU7RGPMHRLA62UD4SAHS6LOG5XSOZEPZOXM"
   },
   "commitment": "74fe0b01b1d8d783b42809432985c99ec7a86f8edcf578ef0fba46deaa854416",
   "termsHash": "fbb3bfd84f3e5a9d3f715911f090787b0f096d97fbfa04ae0c1d7712a66e371c",
   "bundleHashes": [
-    "99dd6dad8c4fd0f7401c3d0c0ae563156d3eb5ad62940e9c6f5e3c3f2c38f85b",
-    "8091b4341589ec2c1fd76d6ddd02ca7832769671eef584184aaf3151085ca27f",
-    "592f49e2f44a3f7b7beb525b0ae0de5e1314a96240418aa1ed6d71c932048f04",
-    "4c0196c2492a29b9639ea6d3bac23e67bf83a59f547aa0666ee70aea0759e458"
+    "7c71e0ed358fd158b6c2ac775f1a42a07e05d543afda6de667aa85ae14974761",
+    "4bc774301ce8b49d26bb20c33081673e40e35634b6184879164d7177f4863a18",
+    "10f31d54ffd810dc9e6ab615ca6ad6a027acc8e8b35a18758800445cdf67d433",
+    "51febd1dc50ee75ee0b65acbced875ef9c2e8243bd13adce1939f460b03c3aa3"
   ],
   "txCount": 18
 }
