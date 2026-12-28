@@ -53,7 +53,7 @@ together by reputation and hope.
 - **Static web page**: flow explainer, local SHA-256 commitment
   calculator (text or file, nothing uploaded), testnet proof as
   per-scenario timelines with explorer links.
-- **Tests**: 15 contract tests (state machine, deadline boundaries,
+- **Tests**: 17 contract tests (state machine, deadline boundaries,
   double-settlement, split rounding, arbiter-timeout fallback, invalid
   inputs, conservation) + 16 JS crypto tests (round-trips, v1
   compatibility, context binding/replay, tamper, garbage-reveal
@@ -61,18 +61,18 @@ together by reputation and hope.
 
 ## Proof it runs (Stellar testnet)
 
-Contract `CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA`,
+Contract `CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6`,
 deploy tx
-[`5eae5a24…`](https://stellar.expert/explorer/testnet/tx/5eae5a24199d0d626606ad695df9cee5e3da8ee90211f4e2f0010f852bf818d6).
+[`6a431dca…`](https://stellar.expert/explorer/testnet/tx/6a431dca3f6f66348c38d570c2c1dbd3818042e9967f4d88771452d5e9b76435).
 Four escrows ran end-to-end with real transactions — full hash list in
 `proof.json` in the repo:
 
 | Scenario | Amount | Outcome | Final tx |
 |---|---|---|---|
-| Happy path (escrow #0) | 5 XLM | Buyer verified v2 bundle hash/context/commitment, accepted | [`accept`](https://stellar.expert/explorer/testnet/tx/734410531ea087a77994de710316462741646e88456e95bc38f5282dcc2cafd3) → `Released` |
-| Buyer ghosting (escrow #1) | 3 XLM | 25s review window lapsed in silence; an unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/2140f5283b4e9d9b88862bd8e102c015c5c29268cb8839cf0e93758fc85f0562) → `Released` |
-| Dispute (escrow #2) | 4 XLM | Buyer disputed with a reason hash; arbiter split 75/25 | [`resolve`](https://stellar.expert/explorer/testnet/tx/56eb8987c190ce61c491914a5cbd1fc4d7c0eaef1c3ec1d22b4a992728922102) → `Split` |
-| Arbiter disappears (escrow #3) | 2 XLM | Buyer disputed; 25s dispute window lapsed with arbiter silent; unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/785e3832c2b473d592e27df85ffc5217f08c0d3f8ce800a5bec581c3b759c1b2) → `Split` 50/50 |
+| Happy path (escrow #0) | 5 XLM | Buyer verified v2 bundle hash/context/commitment, accepted | [`accept`](https://stellar.expert/explorer/testnet/tx/d88cd825752b3237bcf88821abecb3f8216e1fe9aa4759aa1c1c8466f78199af) → `Released` |
+| Buyer ghosting (escrow #1) | 3 XLM | 25s review window lapsed in silence; an unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/d7e7cae5fc7616beee85640e24d1d1894aec577f80ba5d4513ff97af4a2ff279) → `Released` |
+| Dispute (escrow #2) | 4 XLM | Buyer disputed with a reason hash; arbiter split 75/25 | [`resolve`](https://stellar.expert/explorer/testnet/tx/8dd4e7274c81c62f2f416543dc34b6c05bf9a917d44b11c7a45feb32aca86a23) → `Split` |
+| Arbiter disappears (escrow #3) | 2 XLM | Buyer disputed; 25s dispute window lapsed with arbiter silent; unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/31a668353218f1a7bd07c89aa6f4b416abd5bd4352c9315da37858033ae5646a) → `Split` 50/50 |
 
 All four used v2 context-bound bundles and the same sample deliverable
 (`examples/sample-report.md`, commitment `74fe0b01…`), so anyone can
@@ -85,7 +85,7 @@ on the current contract; it is not evidence of robustness.
 - Repo: https://github.com/pikyoe/sealed-milestone
 - Live proof viewer: https://pikyoe.github.io/sealed-milestone/web/
 - Demo video: `sealed-milestone-demo.mp4` (local file, 2:59, 1920x1080, burned-in captions + `sealed-milestone-demo.srt`; upload and paste link here before submitting)
-- Contract (testnet): `CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA`
+- Contract (testnet): `CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6`
 
 ## Honest limits
 
