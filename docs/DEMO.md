@@ -15,7 +15,7 @@ spinner on camera — the fallback for each segment says what to do instead.
 |---|---|
 | Live viewer | https://pikyoe.github.io/sealed-milestone/web/ |
 | Repo | https://github.com/pikyoe/sealed-milestone |
-| Contract (testnet) | `CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA` |
+| Contract (testnet) | `CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6` |
 | Deliverable used in all 4 scenarios | `examples/sample-report.md` (fictional security report) |
 | Its SHA-256 commitment | `74fe0b01b1d8d783b42809432985c99ec7a86f8edcf578ef0fba46deaa854416` |
 | Scenario 1 | escrow #0, 5 XLM, happy path → `Released` |
@@ -25,10 +25,10 @@ spinner on camera — the fallback for each segment says what to do instead.
 
 Final transaction of each scenario (the ones you click on camera):
 
-- Happy path, `accept`: https://stellar.expert/explorer/testnet/tx/734410531ea087a77994de710316462741646e88456e95bc38f5282dcc2cafd3
-- Ghosting, `claimTimeout`: https://stellar.expert/explorer/testnet/tx/2140f5283b4e9d9b88862bd8e102c015c5c29268cb8839cf0e93758fc85f0562
-- Dispute, `resolve`: https://stellar.expert/explorer/testnet/tx/56eb8987c190ce61c491914a5cbd1fc4d7c0eaef1c3ec1d22b4a992728922102
-- Arbiter disappears, `claimTimeout`: https://stellar.expert/explorer/testnet/tx/785e3832c2b473d592e27df85ffc5217f08c0d3f8ce800a5bec581c3b759c1b2
+- Happy path, `accept`: https://stellar.expert/explorer/testnet/tx/d88cd825752b3237bcf88821abecb3f8216e1fe9aa4759aa1c1c8466f78199af
+- Ghosting, `claimTimeout`: https://stellar.expert/explorer/testnet/tx/d7e7cae5fc7616beee85640e24d1d1894aec577f80ba5d4513ff97af4a2ff279
+- Dispute, `resolve`: https://stellar.expert/explorer/testnet/tx/8dd4e7274c81c62f2f416543dc34b6c05bf9a917d44b11c7a45feb32aca86a23
+- Arbiter disappears, `claimTimeout`: https://stellar.expert/explorer/testnet/tx/31a668353218f1a7bd07c89aa6f4b416abd5bd4352c9315da37858033ae5646a
 
 Every other transaction hash is in `proof.json` in the repo root, and the
 viewer renders all of them with explorer links.
@@ -181,7 +181,7 @@ repo root, with Node 22+ and dependencies installed (`npm install`):
 
 ```sh
 cp proof.json proof.backup.json   # see warning below
-CONTRACT_ID=CBXQXXJHWWTTVUED62D4J7A4QNSGLF3QJFUSC7TH4KI3BJS7SWQO5UBA node src/demo.mjs
+CONTRACT_ID=CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6 node src/demo.mjs
 ```
 
 What happens: four fresh accounts are created and funded via Friendbot,
