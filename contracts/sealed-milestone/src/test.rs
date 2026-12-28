@@ -62,7 +62,7 @@ fn happy_path_accept_releases_to_seller() {
     let f = setup();
     let id = f.create(1_000);
     assert_eq!(f.client.get(&id).status, Status::Proposed);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     assert_eq!(f.balance(&f.buyer), 9_000);
     f.reveal(id);
     assert_eq!(f.client.get(&id).status, Status::Revealed);
@@ -75,7 +75,7 @@ fn happy_path_accept_releases_to_seller() {
 fn buyer_ghosting_auto_releases_after_review_window() {
     let f = setup();
     let id = f.create(500);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     f.reveal(id);
     // Too early: timeout must refuse.
     assert_eq!(
@@ -91,7 +91,7 @@ fn buyer_ghosting_auto_releases_after_review_window() {
 fn seller_never_reveals_refunds_buyer() {
     let f = setup();
     let id = f.create(700);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     f.advance(86_401);
     assert_eq!(f.client.claim_timeout(&id), Status::Refunded);
     assert_eq!(f.balance(&f.buyer), 10_000);
@@ -102,7 +102,7 @@ fn seller_never_reveals_refunds_buyer() {
 fn dispute_split_pays_both_sides_exactly() {
     let f = setup();
     let id = f.create(1_001);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     f.reveal(id);
     f.client
         .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
@@ -116,14 +116,14 @@ fn dispute_split_pays_both_sides_exactly() {
 fn dispute_full_refund_and_full_release() {
     let f = setup();
     let a = f.create(100);
-    f.client.fund(&a);
+    f.client.fund(&a, &f.arbiter);
     f.reveal(a);
     f.client.dispute(&a, &BytesN::from_array(&f.env, &[1u8; 32]));
     f.client.resolve(&a, &0);
     assert_eq!(f.client.get(&a).status, Status::Refunded);
 
     let b = f.create(100);
-    f.client.fund(&b);
+    f.client.fund(&b, &f.arbiter);
     f.reveal(b);
     f.client.dispute(&b, &BytesN::from_array(&f.env, &[1u8; 32]));
     f.client.resolve(&b, &10_000);
@@ -137,10 +137,10 @@ fn cancel_before_funding_and_not_after() {
     let id = f.create(100);
     f.client.cancel(&id, &f.seller);
     assert_eq!(f.client.get(&id).status, Status::Cancelled);
-    assert_eq!(f.client.try_fund(&id), Err(Ok(Error::WrongStatus)));
+    assert_eq!(f.client.try_fund(&id, &f.arbiter), Err(Ok(Error::WrongStatus)));
 
     let id2 = f.create(100);
-    f.client.fund(&id2);
+    f.client.fund(&id2, &f.arbiter);
     assert_eq!(
         f.client.try_cancel(&id2, &f.buyer),
         Err(Ok(Error::WrongStatus))
@@ -181,7 +181,7 @@ fn invalid_creation_is_rejected() {
 fn double_settlement_is_impossible() {
     let f = setup();
     let id = f.create(100);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     f.reveal(id);
     f.client.accept(&id);
     assert_eq!(f.client.try_accept(&id), Err(Ok(Error::WrongStatus)));
@@ -197,11 +197,11 @@ fn late_fund_and_late_reveal_are_rejected() {
     let f = setup();
     let id = f.create(100);
     f.advance(3_601);
-    assert_eq!(f.client.try_fund(&id), Err(Ok(Error::DeadlinePassed)));
+    assert_eq!(f.client.try_fund(&id, &f.arbiter), Err(Ok(Error::DeadlinePassed)));
 
     let f2 = setup();
     let id2 = f2.create(100);
-    f2.client.fund(&id2);
+    f2.client.fund(&id2, &f2.arbiter);
     f2.advance(86_401);
     assert_eq!(
         f2.client
@@ -214,7 +214,7 @@ fn late_fund_and_late_reveal_are_rejected() {
 fn dispute_after_review_window_is_rejected() {
     let f = setup();
     let id = f.create(100);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     f.reveal(id);
     f.advance(3_601);
     assert_eq!(
@@ -232,7 +232,7 @@ fn conservation_across_many_escrows() {
     let mut ids = [0u64; 5];
     for (i, id) in ids.iter_mut().enumerate() {
         *id = f.create(100 * (i as i128 + 1));
-        f.client.fund(id);
+        f.client.fund(id, &f.arbiter);
     }
     // 100 accept, 200 ghost-release, 300 dispute-split 50%, 400 no-reveal
     // refund, 500 left revealed then accepted.
@@ -257,7 +257,7 @@ fn conservation_across_many_escrows() {
 fn arbiter_never_resolves_falls_back_to_half_split() {
     let f = setup();
     let id = f.create(1_001);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     f.reveal(id);
     f.client
         .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
@@ -296,7 +296,7 @@ fn arbiter_never_resolves_falls_back_to_half_split() {
 fn arbiter_resolves_before_dispute_deadline_normally() {
     let f = setup();
     let id = f.create(400);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     f.reveal(id);
     f.client
         .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
@@ -310,7 +310,7 @@ fn arbiter_resolves_before_dispute_deadline_normally() {
 fn invalid_split_and_amounts_are_rejected() {
     let f = setup();
     let id = f.create(100);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     f.reveal(id);
     f.client
         .dispute(&id, &BytesN::from_array(&f.env, &[5u8; 32]));
@@ -363,7 +363,7 @@ fn deadline_boundaries_are_strictly_after() {
     let f = setup();
     let id = f.create(100);
     f.advance(3_600);
-    f.client.fund(&id);
+    f.client.fund(&id, &f.arbiter);
     // Reveal exactly at reveal_deadline (created at 1_000_000, +86_400).
     f.advance(86_400 - 3_600);
     f.reveal(id);
@@ -376,7 +376,7 @@ fn deadline_boundaries_are_strictly_after() {
     // Timeout exactly at review_deadline refuses; +1s releases.
     let f2 = setup();
     let id2 = f2.create(100);
-    f2.client.fund(&id2);
+    f2.client.fund(&id2, &f2.arbiter);
     f2.reveal(id2);
     f2.advance(3_600);
     assert_eq!(
@@ -432,4 +432,24 @@ fn far_future_deadlines_are_rejected() {
         ),
         Err(Ok(Error::InvalidDeadlines))
     );
+}
+
+#[test]
+fn fund_rejects_arbiter_the_buyer_did_not_consent_to() {
+    // Regression (audit 2026-12-28): seller names the arbiter at create;
+    // a colluding second address could resolve(10000) for garbage.
+    // Funding now requires the buyer to name the arbiter they accept.
+    let f = setup();
+    let id = f.create(100);
+    let colluding = Address::generate(&f.env);
+    assert_eq!(
+        f.client.try_fund(&id, &colluding),
+        Err(Ok(Error::ArbiterMismatch))
+    );
+    // No funds moved, escrow still Proposed and fundable with consent.
+    assert_eq!(f.balance(&f.buyer), 10_000);
+    assert_eq!(f.client.get(&id).status, Status::Proposed);
+    f.client.fund(&id, &f.arbiter);
+    assert_eq!(f.client.get(&id).status, Status::Funded);
+    assert_eq!(f.balance(&f.buyer), 9_900);
 }

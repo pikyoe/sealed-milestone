@@ -1,7 +1,8 @@
-# SealedMilestone — Stellar Hacks: Full Orbit submission draft
+# SealedMilestone — Stellar Hacks: Full Orbit submission
 
-> Internal draft for the DoraHacks BUIDL form. Copy each section into the
-> matching field. **Not submitted yet** — see the checklist at the bottom.
+Submitted to DoraHacks on 22 December 2026:
+https://dorahacks.io/build/55883
+Hackathon deadline: 2026-12-30 03:00 WIB.
 
 ## Project name
 
@@ -39,53 +40,70 @@ together by reputation and hope.
   non-disputed funds; arbiter split power is explicit trusted
   authority. SEP-41-compatible by design, demonstrated with native
   XLM on testnet only.
+- **Arbiter consent**: the seller proposes the arbiter at creation, and
+  the buyer explicitly consents at funding — `fund(expected_arbiter)`
+  rejects the transaction if the named arbiter does not match the one
+  stored in the escrow. Distinct seller/buyer/arbiter addresses are
+  enforced, but that does not prove the arbiter is independent.
 - **Sealed bundles**: encrypted to the buyer only (X25519 +
   HKDF-SHA256 + AES-256-GCM, fresh ephemeral key; v2 binds
-  escrow/parties/hashes into KDF + AEAD against replay). Buyer verifies
-  plaintext against the pre-funding commitment before accepting — the
-  contract cannot check this, and a garbage reveal is caught only by
-  that check. Content never touches the chain. No sender
-  authentication in this version.
+  escrow/parties/hashes into KDF + AEAD against replay). The current
+  v3 commitment is salted — `SHA-256(salt || plaintext)` with a
+  32-byte salt carried inside the encrypted payload, so the public
+  commitment alone does not enable dictionary guessing of a
+  predictable deliverable. Legacy v1/v2 bundles used an unsalted
+  commitment and can still be opened. Buyer verifies plaintext against
+  the pre-funding commitment before accepting — the contract cannot
+  check this, and a garbage reveal is caught only by that check.
+  Content never touches the chain. No sender authentication in this
+  version.
 - **CLI + JS client**: full lifecycle (seal-keygen, seal, verify, open,
   create, fund, reveal, accept, dispute, resolve, timeout, status),
-  secrets via env only. Guarded `accept --bundle` refuses to send if
-  verification fails.
-- **Static web page**: flow explainer, local SHA-256 commitment
+  secrets via env only. `verify`/`accept` can read the escrow from
+  chain via `--id` instead of trusting hand-copied hashes. Guarded
+  `accept --bundle` refuses to send if verification fails.
+- **Static web page**: flow explainer, local salted-commitment
   calculator (text or file, nothing uploaded), testnet proof as
   per-scenario timelines with explorer links.
-- **Tests**: 17 contract tests (state machine, deadline boundaries,
+- **Tests**: contract tests (state machine, deadline boundaries,
   double-settlement, split rounding, arbiter-timeout fallback, invalid
-  inputs, conservation) + 16 JS crypto tests (round-trips, v1
+  inputs, conservation) + JS crypto tests (round-trips, v1
   compatibility, context binding/replay, tamper, garbage-reveal
   detection, known-answer vector).
 
 ## Proof it runs (Stellar testnet)
 
-Contract `CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6`,
+Contract `CBA4GXY2EEGP4FYBNVI7YXLZRONUPRHEKAZA2KYERXYLUBYJW5ZH5JUY`,
 deploy tx
-[`6a431dca…`](https://stellar.expert/explorer/testnet/tx/6a431dca3f6f66348c38d570c2c1dbd3818042e9967f4d88771452d5e9b76435).
+[`efdc5793…`](https://stellar.expert/explorer/testnet/tx/efdc5793e5322ccf97b3afd702ac7142f90163a89b87ca4c51e914645477152a).
 Four escrows ran end-to-end with real transactions — full hash list in
 `proof.json` in the repo:
 
 | Scenario | Amount | Outcome | Final tx |
 |---|---|---|---|
-| Happy path (escrow #0) | 5 XLM | Buyer verified v2 bundle hash/context/commitment, accepted | [`accept`](https://stellar.expert/explorer/testnet/tx/d88cd825752b3237bcf88821abecb3f8216e1fe9aa4759aa1c1c8466f78199af) → `Released` |
-| Buyer ghosting (escrow #1) | 3 XLM | 25s review window lapsed in silence; an unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/d7e7cae5fc7616beee85640e24d1d1894aec577f80ba5d4513ff97af4a2ff279) → `Released` |
-| Dispute (escrow #2) | 4 XLM | Buyer disputed with a reason hash; arbiter split 75/25 | [`resolve`](https://stellar.expert/explorer/testnet/tx/8dd4e7274c81c62f2f416543dc34b6c05bf9a917d44b11c7a45feb32aca86a23) → `Split` |
-| Arbiter disappears (escrow #3) | 2 XLM | Buyer disputed; 25s dispute window lapsed with arbiter silent; unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/31a668353218f1a7bd07c89aa6f4b416abd5bd4352c9315da37858033ae5646a) → `Split` 50/50 |
+| Happy path (escrow #0) | 5 XLM | Demo script verified v3 bundle vs on-chain escrow (self-reported), accepted | [`accept`](https://stellar.expert/explorer/testnet/tx/89c10e09b64a2bddacc506ddd31472a0d126d268ddedb85588da4fda52578d9c) → `Released` |
+| Buyer ghosting (escrow #1) | 3 XLM | 25s review window lapsed in silence; an unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/71fa5e9ba1597126b21634cb7341a48ea08e57cf16c2bd885d6faade58a61e6b) → `Released` |
+| Dispute (escrow #2) | 4 XLM | Buyer disputed with a reason hash; arbiter split 75/25 | [`resolve`](https://stellar.expert/explorer/testnet/tx/fcb34494360d6fde751d505734eb7aab8c2860b8c47b6c4932d0d521a62d4525) → `Split` |
+| Arbiter disappears (escrow #3) | 2 XLM | Buyer disputed; 25s dispute window lapsed with arbiter silent; unrelated keeper called `claim_timeout` | [`claimTimeout`](https://stellar.expert/explorer/testnet/tx/6de6f5d03be225c589f0e19a78a0d1fe3de910c00f87032beb55c811eebc16a6) → `Split` 50/50 |
 
-All four used v2 context-bound bundles and the same sample deliverable
-(`examples/sample-report.md`, commitment `74fe0b01…`), so anyone can
-recompute the hash. The 18 transactions are the total across the four
+All four used v3 bundles (salted commitments, fresh salt per escrow,
+buyer arbiter-consent funding, chain-bound verification) and the same
+sample deliverable (`examples/sample-report.md`, plaintext SHA-256
+`74fe0b01…` — not the commitment; per-escrow salted commitments are in
+`proof.json`, happy path `e43c98b8…`). The 18 transactions are the total across the four
 scenarios (4 + 4 + 5 + 5). This proof demonstrates the paths execute
-on the current contract; it is not evidence of robustness.
+on the current contract; it is not evidence of robustness. The
+"buyer verified" step in the demo is self-reported by the demo script,
+not an independent attestation.
 
 ## Links
 
+- BUIDL: https://dorahacks.io/build/55883
 - Repo: https://github.com/pikyoe/sealed-milestone
 - Live proof viewer: https://pikyoe.github.io/sealed-milestone/web/
-- Demo video: `sealed-milestone-demo.mp4` (local file, 2:59, 1920x1080, burned-in captions + `sealed-milestone-demo.srt`; upload and paste link here before submitting)
-- Contract (testnet): `CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6`
+- Demo video: `sealed-milestone-demo.mp4` in the repo (2:59, 1920x1080,
+  burned-in captions + `sealed-milestone-demo.srt`)
+- Contract (testnet): `CBA4GXY2EEGP4FYBNVI7YXLZRONUPRHEKAZA2KYERXYLUBYJW5ZH5JUY`
 
 ## Honest limits
 
@@ -94,10 +112,18 @@ on the current contract; it is not evidence of robustness.
 - The contract cannot judge deliverable quality, and cannot verify a
   revealed bundle decrypts to the commitment. Buyer's
   verify-before-accept, review window, and arbiter cover the rest.
-- The arbiter is trusted for disputed escrows only: named by seller at
-  creation, accepted by buyer funding, able to split arbitrarily
-  including collusively, unable to touch undisputed funds, 50/50
-  timeout fallback if they vanish.
+- By the time a dispute is filed, the buyer already holds the
+  plaintext — a dispute decides payment, it cannot un-deliver the
+  content. The stored reason hash commits to a reason; it is not
+  evidence. An arbiter needs actual evidence off-chain: the sealed
+  bundle plus the buyer's seal key, or the plaintext + salt +
+  commitment/terms.
+- The arbiter is trusted for disputed escrows only: proposed by the
+  seller at creation, explicitly consented to by the buyer at funding
+  (`fund(expected_arbiter)` rejects a mismatch), able to split
+  arbitrarily including collusively, unable to touch undisputed
+  funds, 50/50 timeout fallback if they vanish. Distinct addresses do
+  not prove independence.
 - Metadata (parties, amount, timing, hashes) is public. Only bundle
   contents are confidential. No sender authentication.
 - Bundle transport is a defined off-chain interface (JSON file, any
@@ -113,40 +139,3 @@ on the current contract; it is not evidence of robustness.
   x402-gated reproducer) feeding evidence into disputes.
 - Reputation receipts: settled escrows as portable proof a seller
   delivered and a buyer paid.
-
----
-
-## Pre-submit checklist (internal — do not paste into the form)
-
-Deadline: **30 Dec 2026, 03:00 WIB**. Nothing below is done until it's
-checked here.
-
-- [x] Record the demo video from `docs/DEMO.md` — done 2026-12-21:
-      `sealed-milestone-demo.mp4`, 2:59, 1920x1080, female narration,
-      burned-in captions + sidecar .srt, 4 scenarios / 18 txs.
-      Still to do: upload it and paste the link into Links above.
-- [x] Watch/verify the recording: frames checked at 0:05/1:30/2:00/2:50
-      (readable text + captions, hashes legible, no secrets or
-      notifications); ffprobe 178.5s, 1920x1080, AAC narration.
-- [ ] Push the latest docs (README, `docs/DEMO.md`) to
-      github.com/pikyoe/sealed-milestone and confirm the repo is public.
-- [ ] Open every link above in a private/incognito window: repo, live
-      viewer, deploy tx, and the four final-tx explorer links. Confirm
-      the viewer shows escrows #0/#1/#2/#3 at 5/3/4/2 XLM.
-- [ ] Confirm `proof.json` in the pushed repo is the current v2 run
-      (escrow IDs 0, 1, 2, 3; 18 scenario txs).
-- [ ] Re-run `npm test` (16 tests) and `cargo test -p sealed-milestone`
-      (15 tests) on the exact commit being submitted.
-- [x] Redeploy + fresh proof for v2 bundles / arbiter-timeout done
-      2026-12-21 (contract above, 4 scenarios). GitHub Pages viewer
-      still needs the push to show it.
-- [ ] Check the BUIDL form's actual fields and limits (tagline length,
-      category/track selection, team members, any required Stellar
-      address or social links) and adapt the sections above to fit —
-      don't assume the field names match this draft.
-- [ ] Fill in the demo-video link in the form and in Links above; remove
-      the TODO.
-- [ ] Final read of the filled form for overclaims: testnet and
-      unaudited must stay explicit; no mainnet or audit claims.
-- [ ] Submit, then save the BUIDL URL and a screenshot/confirmation
-      here. (Submission itself only on Yudi's explicit order.)

@@ -87,7 +87,14 @@ export class SealedMilestoneClient {
       nativeToScVal(BigInt(disputeWindow), { type: "u64" }),
     ]);
   }
-  fund(buyer, id) { return this.invoke(buyer, "fund", [nativeToScVal(BigInt(id), { type: "u64" })]); }
+  // expectedArbiter is the buyer's explicit consent: the contract
+  // rejects funding if it differs from the arbiter named at create.
+  fund(buyer, id, expectedArbiter) {
+    return this.invoke(buyer, "fund", [
+      nativeToScVal(BigInt(id), { type: "u64" }),
+      nativeToScVal(expectedArbiter, { type: "address" }),
+    ]);
+  }
   cancel(caller, id) {
     return this.invoke(caller, "cancel", [
       nativeToScVal(BigInt(id), { type: "u64" }),

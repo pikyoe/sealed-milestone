@@ -21,13 +21,18 @@ Concrete shapes of the same deal:
 ## Design
 Three layers, each doing only what it is good at:
 
-1. **Commitment (hash)** — seller commits `SHA-256(deliverable)` and
+1. **Commitment (hash)** — seller commits a salted deliverable
+   commitment, `SHA-256(salt || plaintext)` (v3; 32-byte salt carried
+   inside the encrypted bundle payload, secret until reveal), and
    `SHA-256(terms)` on-chain before funding. The deliverable cannot be
-   swapped afterwards; the terms cannot be rewritten. Exact byte
+   swapped afterwards; the terms cannot be rewritten; and the public
+   commitment alone does not enable dictionary-guessing a predictable
+   deliverable. Legacy v1/v2 bundles used an unsalted
+   `SHA-256(plaintext)` commitment and can still be opened. Exact byte
    definitions: [CRYPTO_SPEC.md](CRYPTO_SPEC.md).
 2. **Sealed bundle (off-chain crypto)** — deliverable encrypted to the
    buyer's X25519 key (HKDF-SHA256 + AES-256-GCM, fresh ephemeral key
-   per bundle). v2 bundles bind escrow id, parties, and hashes into the
+   per bundle). v3 bundles bind escrow id, parties, and hashes into the
    KDF and AEAD, so they cannot be replayed into another escrow. Only
    the buyer can open it; opening verifies the commitment. The contract
    cannot perform that verification — it is the buyer's step, before
@@ -38,8 +43,10 @@ Three layers, each doing only what it is good at:
 
 ```
  seller                buyer                 arbiter        anyone
-   |  create(commit)     |                      |              |
-   |-------------------->|  fund                |              |
+   |  create(commit,     |                      |              |
+   |   proposed arbiter) |                      |              |
+   |-------------------->|  fund(expected_      |              |
+   |                     |   arbiter)           |              |
    |  seal bundle (v2,   |-----> [contract]     |              |
    |  context-bound)     |                      |              |
    |  reveal(bundleHash) |                      |              |
@@ -70,11 +77,18 @@ Deadlines are strict: an action is allowed at the deadline second;
 `claim_timeout` unlocks one second after. Terminal states reject every
 further transition.
 
-**Deployed version:** the dispute-deadline fallback, stored `reason_hash`,
-and v2 context-bound bundles are live in the current testnet proof
-(4 scenarios, 18 txs; see `proof.json` / `deployment.json`). The
-`create` signature includes `dispute_window`; old clients cannot create
-escrows on this deploy.
+Funding is also the arbiter-consent step: the seller proposes the
+arbiter at `create`, and `fund(expected_arbiter)` reverts if the
+arbiter the buyer names differs from the one stored in the escrow.
+Consent is therefore explicit and to a specific arbiter — but distinct
+seller/buyer/arbiter addresses do not prove the arbiter is
+independent of either side.
+
+**Deployed version:** bounded windows (20s–30d) with saturating
+deadline math, buyer arbiter consent in `fund(expected_arbiter)`, the
+dispute-deadline fallback, stored `reason_hash`, and v3 salted-commitment
+bundles are live in the current testnet proof (4 scenarios, 18 txs;
+see `proof.json` / `deployment.json`).
 
 ## Why Stellar / Soroban
 - The encryption layer provides confidentiality; Soroban provides
@@ -95,12 +109,20 @@ escrows on this deploy.
 ## Trust model
 Summary only — full version in [THREAT_MODEL.md](THREAT_MODEL.md).
 - Arbiter is trusted only for disputed escrows, only to split that
-  escrow; named by the seller at creation, accepted by the buyer
-  funding, fixed thereafter, with a 50/50 timeout fallback if they
-  vanish.
+  escrow; proposed by the seller at creation, explicitly consented to
+  by the buyer at funding (`fund(expected_arbiter)` rejects a
+  mismatch), fixed thereafter, with a 50/50 timeout fallback if they
+  vanish. Distinct addresses do not prove independence.
 - Buyer seal-key compromise exposes that buyer's bundles, not funds.
 - A bundle that does not open to the commitment (garbage reveal) is
-  detectable by the buyer before accepting; dispute evidence is the
-  anchored bundle hash + stored reason hash, with the actual evidence
-  exchanged off-chain.
+  detectable by the buyer before accepting. By dispute time the buyer
+  already holds the plaintext — a dispute contests payment, it cannot
+  un-deliver content. The stored reason hash commits to a reason; it
+  is not evidence. An arbiter needs actual evidence off-chain: the
+  sealed bundle + the buyer's seal key, or plaintext + salt +
+  commitment/terms. If the arbiter is absent past the dispute window,
+  the fallback is a neutral 50/50 split via `claim_timeout`.
+- CLI `verify` / `accept --bundle` can read the escrow from chain via
+  `--id`, so the commitment/context checked are the on-chain ones, not
+  hand-copied values.
 - Contract and crypto composition are unaudited, testnet only.

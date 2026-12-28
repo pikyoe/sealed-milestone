@@ -43,7 +43,10 @@ pub struct Escrow {
     pub arbiter: Address,
     pub token: Address,
     pub amount: i128,
-    /// SHA-256 of the plaintext deliverable, committed before funding.
+    /// Salted commitment SHA-256(salt || plaintext), committed before
+    /// funding. The 32-byte salt stays secret until reveal, where it
+    /// travels inside the encrypted bundle (see src/seal.mjs v3), so a
+    /// short/guessable deliverable cannot be brute-forced from chain data.
     pub deliverable_hash: BytesN<32>,
     /// SHA-256 of the human-readable terms (scope, acceptance criteria).
     pub terms_hash: BytesN<32>,
@@ -84,6 +87,7 @@ pub enum Error {
     DeadlinePassed = 6,
     DeadlineNotReached = 7,
     InvalidSplit = 8,
+    ArbiterMismatch = 9,
 }
 
 const DAY_IN_LEDGERS: u32 = 17_280;
@@ -210,9 +214,21 @@ impl SealedMilestone {
     }
 
     /// Buyer funds the escrow. Funds move into the contract.
-    pub fn fund(env: Env, id: u64) -> Result<(), Error> {
+    ///
+    /// Buyer consent to the arbiter: the seller proposes the arbiter at
+    /// create(), but funding only succeeds when the buyer explicitly
+    /// names the arbiter they accept (`expected_arbiter`). A seller who
+    /// swaps in a colluding second address therefore cannot get funded
+    /// by a buyer who checked — funding is no longer weak/implicit
+    /// consent. Distinct addresses still do not prove independence;
+    /// choosing an arbiter both sides trust remains off-chain diligence
+    /// (docs/THREAT_MODEL.md).
+    pub fn fund(env: Env, id: u64, expected_arbiter: Address) -> Result<(), Error> {
         let mut escrow = load(&env, id)?;
         escrow.buyer.require_auth();
+        if expected_arbiter != escrow.arbiter {
+            return Err(Error::ArbiterMismatch);
+        }
         if escrow.status != Status::Proposed {
             return Err(Error::WrongStatus);
         }

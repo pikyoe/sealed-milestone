@@ -292,7 +292,7 @@
     <div class="seal-strip" aria-label="How a sealed milestone settles">
       <div class="seal-node"><span class="glyph" aria-hidden="true">📄</span><b>Deliverable</b><span>report, audit, dataset — stays off-chain</span></div>
       <span class="seal-arrow" aria-hidden="true">→</span>
-      <div class="seal-node"><span class="glyph" aria-hidden="true">🧾</span><b>Hash commitment</b><span><code>SHA-256</code> recorded before funding</span></div>
+      <div class="seal-node"><span class="glyph" aria-hidden="true">🧾</span><b>Salted hash commitment</b><span><code>SHA-256(salt || deliverable)</code> recorded before funding; salt stays secret until reveal</span></div>
       <span class="seal-arrow" aria-hidden="true">→</span>
       <div class="seal-node"><span class="glyph" aria-hidden="true">🏦</span><b>Soroban escrow</b><span>buyer locks the escrow asset (demonstrated: XLM testnet)</span></div>
       <span class="seal-arrow" aria-hidden="true">→</span>
@@ -321,16 +321,22 @@
       <li class="card">
         <span class="num" aria-hidden="true">1</span>
         <h3>Commit</h3>
-        <p>The seller records <code>SHA-256(deliverable)</code> and
-          <code>SHA-256(terms)</code> in the escrow. Nothing is revealed, and
-          the work can no longer be swapped.</p>
+        <p>The seller records a salted commitment,
+          <code>SHA-256(salt || deliverable)</code>, and
+          <code>SHA-256(terms)</code> in the escrow. Nothing is revealed, the
+          work can no longer be swapped, and the public commitment alone
+          cannot be dictionary-guessed while the 32-byte salt stays secret
+          inside the encrypted bundle until reveal. (Legacy v1/v2 bundles
+          used an unsalted commitment and can still be opened.)</p>
       </li>
       <li class="card">
         <span class="num" aria-hidden="true">2</span>
         <h3>Fund</h3>
         <p>The buyer locks the escrow asset in the contract (SEP-41-compatible
           by design; demonstrated with native XLM on testnet, other assets
-          untested). Payment is guaranteed before anything is shown.</p>
+          untested) and explicitly consents to the arbiter the seller
+          proposed: <code>fund(expected_arbiter)</code> rejects a mismatch.
+          Payment is guaranteed before anything is shown.</p>
       </li>
       <li class="card">
         <span class="num" aria-hidden="true">3</span>
@@ -407,9 +413,13 @@
     <div class="section-head">
       <h2 id="try-h">Try the commitment step</h2>
       <p class="lede">This is step 1, running entirely in your browser. The
-        SHA-256 hash below is what would be recorded on-chain —
-        <strong>the hash goes on-chain, never the content.</strong> Nothing you
-        type here is uploaded anywhere.</p>
+        salted commitment below — <code>SHA-256(salt || text)</code>, with a
+        fresh random 32-byte salt generated locally — is what would be
+        recorded on-chain: <strong>the commitment goes on-chain, never the
+        content, and never the salt.</strong> Nothing you type here is
+        uploaded anywhere. The salt stays secret inside the encrypted bundle
+        until reveal; without it, a predictable deliverable cannot be
+        dictionary-guessed from the public commitment.</p>
     </div>
     <div class="calc">
       <div class="card">
@@ -421,21 +431,35 @@
         </div>
         <div class="row">
           <button class="btn primary" id="hashBtn" type="button">Compute commitment</button>
+          <button class="btn ghost" id="newSaltBtn" type="button">Generate new salt</button>
           <button class="btn ghost" id="sampleBtn" type="button">Load sample report</button>
           <span class="hint" id="docMeta" aria-live="polite"></span>
         </div>
       </div>
       <div class="card">
-        <label for="commitmentOut">SHA-256 commitment (goes on-chain)</label>
+        <label for="commitmentOut">Salted commitment SHA-256(salt || text) (goes on-chain)</label>
         <p class="hash-out mono" id="commitmentOut" aria-live="polite">—</p>
+        <label for="saltInput">Commitment salt (32 bytes, hex — generated in your browser)</label>
+        <input type="text" id="saltInput" autocomplete="off" spellcheck="false"
+          aria-describedby="saltWarn">
+        <p class="hint" id="saltWarn"><strong>Keep the salt secret until
+          reveal, and save it:</strong> the seller must store it safely — it
+          travels inside the encrypted bundle at reveal, and verification
+          needs the salt <em>and</em> the exact text together. Publishing the
+          salt early would let anyone guess a predictable deliverable from
+          the public commitment; losing it means the commitment can never be
+          re-derived.</p>
         <div class="row">
           <button class="btn ghost" id="copyBtn" type="button">Copy commitment</button>
+          <button class="btn ghost" id="copySaltBtn" type="button">Copy salt</button>
           <span class="hint" id="copyNote" aria-live="polite"></span>
         </div>
-        <p class="hint">Change a single character and the commitment changes
-          completely — that is what stops the seller swapping the deliverable
-          after funding, and lets the buyer verify what they opened.</p>
-        <label for="verifyInput">Verify against a commitment</label>
+        <p class="hint">Change a single character — or use a different salt —
+          and the commitment changes completely. That is what stops the
+          seller swapping the deliverable after funding, and lets the buyer
+          verify what they opened. To verify, paste the commitment below with
+          the same text and the same salt above; text alone is not enough.</p>
+        <label for="verifyInput">Verify against a commitment (needs the salt + text above)</label>
         <input type="text" id="verifyInput" placeholder="Paste a 64-character hex commitment…" autocomplete="off" spellcheck="false">
         <p class="verdict" id="verdict" role="status"></p>
       </div>
@@ -452,8 +476,8 @@
         verifiable in the linked transaction; <strong>local</strong> = computed
         in your browser; <strong>off-chain</strong> = bundle delivery/verification,
         not visible to the contract. This proof demonstrates the paths execute;
-        it is not evidence of robustness. All four used v2 context-bound
-        bundles; escrow #3 proves the arbiter-timeout fallback live.</p>
+        it is not evidence of robustness. All four used v3 salted-commitment bundles with buyer arbiter-consent
+        funding; escrow #3 proves the arbiter-timeout fallback live.</p>
     </div>
     <div id="proofRoot">
       <p class="hint">Loading <code>proof.json</code>…</p>
@@ -492,19 +516,25 @@
       </div>
       <div class="card">
         <h3>Disputes</h3>
-        <p>The buyer can dispute; a reason hash is stored on-chain — it commits
-          to a reason, it does not prove it. Evidence is exchanged off-chain.
-          The contract cannot judge quality or verify the bundle — that is the
-          buyer's check, the review window, and on dispute the arbiter.</p>
+        <p>The buyer can dispute — but by then they already hold the
+          plaintext, so a dispute contests payment, it cannot un-deliver the
+          content. A reason hash is stored on-chain: it commits to a reason,
+          it is not evidence. An arbiter needs real evidence off-chain — the
+          sealed bundle plus the buyer's seal key, or plaintext + salt +
+          commitment/terms. The contract cannot judge quality or verify the
+          bundle — that is the buyer's check, the review window, and on
+          dispute the arbiter.</p>
       </div>
       <div class="card">
         <h3>The arbiter is boxed in</h3>
-        <p>An arbiter — named by the seller at creation, accepted by the buyer
-          funding — can only split an already-disputed escrow, arbitrarily,
-          including collusively. They cannot touch undisputed funds; there is
-          no admin key over those. If they vanish, current source adds a
-          dispute-window timeout splitting 50/50 (tested locally, not in the
-          published proof).</p>
+        <p>An arbiter — proposed by the seller at creation, explicitly
+          consented to by the buyer at funding
+          (<code>fund(expected_arbiter)</code> rejects a mismatch) — can only
+          split an already-disputed escrow, arbitrarily, including
+          collusively. A distinct address does not prove independence. They
+          cannot touch undisputed funds; there is no admin key over those.
+          If they vanish, the dispute-window timeout splits 50/50 — scenario
+          4 in the proof below demonstrates exactly that fallback live.</p>
       </div>
       <div class="card warn-card">
         <h3>Honest limits</h3>
@@ -558,7 +588,7 @@
   sync();
 })();
 
-/* ---------- Commitment calculator (local SHA-256) ---------- */
+/* ---------- Commitment calculator (local salted SHA-256(salt || data)) ---------- */
 var SAMPLE = [
   '# Security report — example finding',
   '',
@@ -576,7 +606,37 @@ var outEl = document.getElementById('commitmentOut');
 var metaEl = document.getElementById('docMeta');
 var verifyEl = document.getElementById('verifyInput');
 var verdictEl = document.getElementById('verdict');
+var saltEl = document.getElementById('saltInput');
 var currentCommitment = '';
+
+function bytesToHex(bytes) {
+  return Array.from(bytes).map(function (b) {
+    return b.toString(16).padStart(2, '0');
+  }).join('');
+}
+function generateSalt() {
+  var salt = new Uint8Array(32);
+  crypto.getRandomValues(salt);
+  saltEl.value = bytesToHex(salt);
+  return salt;
+}
+function currentSalt() {
+  var hex = saltEl.value.trim().toLowerCase();
+  if (/^[0-9a-f]{64}$/.test(hex)) {
+    var bytes = new Uint8Array(32);
+    for (var i = 0; i < 32; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return bytes;
+  }
+  return generateSalt(); /* missing/invalid salt: mint a fresh random one */
+}
+async function saltedCommitment(dataBytes) {
+  var salt = currentSalt();
+  var joined = new Uint8Array(salt.length + dataBytes.length);
+  joined.set(salt, 0);
+  joined.set(dataBytes, salt.length);
+  var digest = await crypto.subtle.digest('SHA-256', joined);
+  return bytesToHex(new Uint8Array(digest));
+}
 
 function updateVerdict() {
   var pasted = verifyEl.value.trim().toLowerCase();
@@ -590,10 +650,10 @@ function updateVerdict() {
   }
   if (currentCommitment && pasted === currentCommitment) {
     verdictEl.className = 'verdict match';
-    verdictEl.textContent = '✓ Match — this text hashes to that commitment. It is the committed deliverable.';
+    verdictEl.textContent = '✓ Match — this salt + text hash to that commitment. It is the committed deliverable.';
   } else {
     verdictEl.className = 'verdict mismatch';
-    verdictEl.textContent = '✗ Mismatch — this text does not hash to that commitment. Something was changed.';
+    verdictEl.textContent = '✗ Mismatch — this salt + text do not hash to that commitment. Check both: verification needs the original salt and the exact text.';
   }
 }
 
@@ -607,9 +667,7 @@ async function computeCommitment() {
     updateVerdict();
     return;
   }
-  var digest = await crypto.subtle.digest('SHA-256', bytes);
-  currentCommitment = Array.from(new Uint8Array(digest))
-    .map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  currentCommitment = await saltedCommitment(bytes);
   outEl.textContent = currentCommitment;
   updateVerdict();
 }
@@ -620,6 +678,14 @@ docEl.addEventListener('input', function () {
   debounce = setTimeout(computeCommitment, 150);
 });
 document.getElementById('hashBtn').addEventListener('click', computeCommitment);
+document.getElementById('newSaltBtn').addEventListener('click', function () {
+  generateSalt();
+  computeCommitment();
+});
+saltEl.addEventListener('input', function () {
+  clearTimeout(debounce);
+  debounce = setTimeout(computeCommitment, 150);
+});
 document.getElementById('sampleBtn').addEventListener('click', function () {
   docEl.value = SAMPLE;
   computeCommitment();
@@ -636,7 +702,18 @@ document.getElementById('copyBtn').addEventListener('click', async function () {
     note.textContent = 'Copy failed — select the hash and copy it manually.';
   }
 });
+document.getElementById('copySaltBtn').addEventListener('click', async function () {
+  var note = document.getElementById('copyNote');
+  if (!saltEl.value.trim()) { note.textContent = 'Nothing to copy yet.'; return; }
+  try {
+    await navigator.clipboard.writeText(saltEl.value.trim());
+    note.textContent = 'Salt copied — keep it secret until reveal.';
+  } catch (e) {
+    note.textContent = 'Copy failed — select the salt and copy it manually.';
+  }
+});
 docEl.value = SAMPLE;
+generateSalt();
 computeCommitment();
 
 /* File commitment: hash raw bytes locally, nothing is uploaded. */
@@ -648,32 +725,32 @@ document.getElementById('docFile').addEventListener('change', async function (e)
     return;
   }
   var buf = await file.arrayBuffer();
-  var digest = await crypto.subtle.digest('SHA-256', buf);
-  currentCommitment = Array.from(new Uint8Array(digest))
-    .map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  currentCommitment = await saltedCommitment(new Uint8Array(buf));
   outEl.textContent = currentCommitment;
-  metaEl.textContent = file.name + ' · ' + buf.byteLength + ' bytes (local file hash)';
+  metaEl.textContent = file.name + ' · ' + buf.byteLength
+    + ' bytes (local salted file commitment; verify needs this salt + file)';
   updateVerdict();
 });
 
 /* ---------- Testnet proof (fetch ../proof.json, embedded fallback) ---------- */
 var FALLBACK_PROOF = {
-  "contractId": "CCWVFNQRAGXJYQDASZDHUXSTG3FOMYNLDHMV4S5TSJRYUDOT3FRG2HB6",
+  "contractId": "CBA4GXY2EEGP4FYBNVI7YXLZRONUPRHEKAZA2KYERXYLUBYJW5ZH5JUY",
   "network": "testnet",
-  "version": "v2 context-bound bundles + arbiter-timeout fallback",
+  "version": "v3 salted commitments + buyer arbiter consent + chain-bound verify",
   "scenarios": [
     {
       "name": "happy-path",
       "escrowId": 0,
       "amountXlm": 5,
-      "bundleVersion": 2,
-      "bundleHash": "7c71e0ed358fd158b6c2ac775f1a42a07e05d543afda6de667aa85ae14974761",
-      "buyerVerifiedBeforeAccept": true,
+      "bundleVersion": 3,
+      "commitment": "e43c98b82c2277f125372598778cf96f6804b0dc4a18e809bf3993037eae15fb",
+      "bundleHash": "a4a497d0929f85d459d1a732048a1fcaaa3d101ab221a45287a32fcbdefb21fa",
+      "buyerVerification": "demo script verified bundle vs on-chain escrow before accept (self-reported, not independently attested)",
       "txs": {
-        "create": "48a79e54602b8bab9bcc9c9601c7c089b5f1950f6bbb4d39680ca829a378fe78",
-        "fund": "9daba166cbb349fb5801ef39522a13ba80b6bd871ad09faf6783a1743c573b6c",
-        "reveal": "c8b98e0fcb48b0573c3feaf6c0dc4ae71c727a5dffe26789bb32848014919846",
-        "accept": "d88cd825752b3237bcf88821abecb3f8216e1fe9aa4759aa1c1c8466f78199af"
+        "create": "e633accf03cea934408379804c708ca55306fedc87dbee4241be573d7d1e37de",
+        "fund": "6cb8424d186db2a898d5c767bd0c2bf8497ef1b9aa37d865fa211417492dc7e4",
+        "reveal": "91012e7306a0a4981a1ad961e035ad2090896412c6ca161080b3b99865e9c845",
+        "accept": "89c10e09b64a2bddacc506ddd31472a0d126d268ddedb85588da4fda52578d9c"
       },
       "finalStatus": "Released"
     },
@@ -681,13 +758,14 @@ var FALLBACK_PROOF = {
       "name": "buyer-ghosting-auto-release",
       "escrowId": 1,
       "amountXlm": 3,
-      "bundleVersion": 2,
-      "bundleHash": "4bc774301ce8b49d26bb20c33081673e40e35634b6184879164d7177f4863a18",
+      "bundleVersion": 3,
+      "commitment": "b043698417a4a6f8072a7f557a787f8dfc41e54d8ea2ac204b894e1c1e39d789",
+      "bundleHash": "9a6a2e047d32f6bd4caa2a3a73cd99a043da4395d64d3858b87c81efd8153e44",
       "txs": {
-        "create": "7387822845abd06c3b7dc462e551b0b32ab2acc5690109e0f27d475f42ae4e99",
-        "fund": "52e37de5333ca3c094857f143266c25dfb689bda968c806dede4a23d968fb408",
-        "reveal": "82a1860f54626d0f9fdf7dca3dac9522bd591a453f81b7b56dc2543870908c68",
-        "claimTimeout": "d7e7cae5fc7616beee85640e24d1d1894aec577f80ba5d4513ff97af4a2ff279"
+        "create": "3bca93fa5e35ddf35871335a9faa4c88cb00790f7e653f8ff31867009a79599f",
+        "fund": "e4e91eff119f2e50418123f63c3d79e56eb36b8c8d74c58956541ee268507180",
+        "reveal": "61da317e7a70e8c70783881f1970642e8feb70b072bff0534bc3db9f7159ff8e",
+        "claimTimeout": "71fa5e9ba1597126b21634cb7341a48ea08e57cf16c2bd885d6faade58a61e6b"
       },
       "finalStatus": "Released"
     },
@@ -695,15 +773,16 @@ var FALLBACK_PROOF = {
       "name": "dispute-split-75-25",
       "escrowId": 2,
       "amountXlm": 4,
-      "bundleVersion": 2,
-      "bundleHash": "10f31d54ffd810dc9e6ab615ca6ad6a027acc8e8b35a18758800445cdf67d433",
+      "bundleVersion": 3,
+      "commitment": "b7e6ce36069b30b257ffc2df99ad1fa1095aaecc1fd849b723dbf302056db5f0",
+      "bundleHash": "404998209a13a8d85d63031ad5dcac3cf5da24b9c8e0c78cfa5d3e8650937556",
       "reasonHash": "2d36d39a6ae363864ffdc31253eb67f2d41999c69a9036dca6dcd6cde75e30c4",
       "txs": {
-        "create": "3c141bf73144bb1340b8d687a05dabc80c695ff7e1d022a8ce7ff449708fce7a",
-        "fund": "09be547a8b036c29929a23e8ffaf48236ce2dd6414fa22fb45fb58d81b905ec7",
-        "reveal": "5f49ddb0d4280be6c2bd8efd20318bba0a8ef2f2ed308ba76c3559aa9a000552",
-        "dispute": "0a54a9f380659ef7f7e1cd38fa66785f9200935171b140af5821fc3346e6d328",
-        "resolve": "8dd4e7274c81c62f2f416543dc34b6c05bf9a917d44b11c7a45feb32aca86a23"
+        "create": "73b89a8c1083ddbc98f8827fd5b74c18cd077b9312af6811bbd168c5e2a3dcef",
+        "fund": "bc719af663d3755970ee6c626232f35ebab31b9ed1cb88112ae80a4892357490",
+        "reveal": "bc3cda1cd6bca3215427d58e906e90d2d0ab6962054954ab7b4a190c521f839e",
+        "dispute": "848a4b80f040ef5d984e79bc60be12d22a017e814dcca21eb2fb1ca142cefdc9",
+        "resolve": "fcb34494360d6fde751d505734eb7aab8c2860b8c47b6c4932d0d521a62d4525"
       },
       "finalStatus": "Split"
     },
@@ -711,41 +790,41 @@ var FALLBACK_PROOF = {
       "name": "arbiter-disappears-timeout-split-50-50",
       "escrowId": 3,
       "amountXlm": 2,
-      "bundleVersion": 2,
-      "bundleHash": "51febd1dc50ee75ee0b65acbced875ef9c2e8243bd13adce1939f460b03c3aa3",
+      "bundleVersion": 3,
+      "commitment": "d3e8826af95b504bcc6527752d320a9c95987a41af26e875959d2eefe24bd140",
+      "bundleHash": "61c698fc0ff57da2efe223e95f7d11542068d65d4315c9002bbd8196b0d6460a",
       "reasonHash": "5c0451a654f863a2933563d350ed34a183114248e4a1381be798c2a6ff863dd6",
       "disputeWindowSeconds": 25,
       "txs": {
-        "create": "6fc8e2b44d321b484d1814db5d9fea3395f6598a3699b0f5add624f02b2c8b32",
-        "fund": "4d5953e9fbb7983747369d95e7d6bd7d5c95f5079fafb37331602aba9f790686",
-        "reveal": "639d86562a56c1187a599dbd89cd91b8e237224a55cfd75d872eeb4d3e859488",
-        "dispute": "cc2f0136dd6e0960da60550442e9ac8c49044fa97a9dbeacbc69b9e926c30b65",
-        "claimTimeout": "31a668353218f1a7bd07c89aa6f4b416abd5bd4352c9315da37858033ae5646a"
+        "create": "fe4e138093e16924968492cf31ea9741874271da003e6333651179e6cc78d419",
+        "fund": "f82d2d95b7a090870207fbf832740c41c06751765b46968f290000ffeec8c538",
+        "reveal": "4edcad7047d6b06b18cacfa2b563d90a81a6b02311785f922c5aa497868a65b8",
+        "dispute": "ef2fd941ee888a05b31a9e5cebec2e02b122dbe9fd9b5c4f33a608befe0eaaaa",
+        "claimTimeout": "6de6f5d03be225c589f0e19a78a0d1fe3de910c00f87032beb55c811eebc16a6"
       },
       "finalStatus": "Split"
     }
   ],
   "parties": {
-    "seller": "GDPGAZRHR5276GVSMTRHMHKPOCI7CP5FFEQCQ23EVJKPHLTKCPEWX4DB",
-    "buyer": "GAGWXYH7X5JOKWRG37G7HABMBWN6B6EYSTNS7I6RJXBSJEHMRCFELUN4",
-    "arbiter": "GBKISYATKRPWXCE3QD2ELC4EFHHYOKLD4PB6PCSSG5UCCWGUHMN4M2EX",
-    "keeper": "GBRD2AI5XNRDD4N2SLSL7ZU7RGPMHRLA62UD4SAHS6LOG5XSOZEPZOXM"
+    "seller": "GADH4QXUYOHRP5UFOVP36YUSRARTLG4XAYSKPBYS6RSM5YWHFZIGODEE",
+    "buyer": "GATJP5HQRGNGH7A3FBOQIZJHIA6MJL2GQOJWEHJDSYQPXZUADBZEYOGR",
+    "arbiter": "GAWCCCJTTKNOWCQVCDDW52D457KIR6CKWHU477E3TOVGW3YYYPFN6OEM",
+    "keeper": "GAXLJCUYQIEGV5AZMG6IDV3SUTGVAAE34NCD7GGHESIT4DRMUH7LYJZ4"
   },
-  "commitment": "74fe0b01b1d8d783b42809432985c99ec7a86f8edcf578ef0fba46deaa854416",
+  "sampleReportSha256": "74fe0b01b1d8d783b42809432985c99ec7a86f8edcf578ef0fba46deaa854416",
   "termsHash": "fbb3bfd84f3e5a9d3f715911f090787b0f096d97fbfa04ae0c1d7712a66e371c",
   "bundleHashes": [
-    "7c71e0ed358fd158b6c2ac775f1a42a07e05d543afda6de667aa85ae14974761",
-    "4bc774301ce8b49d26bb20c33081673e40e35634b6184879164d7177f4863a18",
-    "10f31d54ffd810dc9e6ab615ca6ad6a027acc8e8b35a18758800445cdf67d433",
-    "51febd1dc50ee75ee0b65acbced875ef9c2e8243bd13adce1939f460b03c3aa3"
+    "a4a497d0929f85d459d1a732048a1fcaaa3d101ab221a45287a32fcbdefb21fa",
+    "9a6a2e047d32f6bd4caa2a3a73cd99a043da4395d64d3858b87c81efd8153e44",
+    "404998209a13a8d85d63031ad5dcac3cf5da24b9c8e0c78cfa5d3e8650937556",
+    "61c698fc0ff57da2efe223e95f7d11542068d65d4315c9002bbd8196b0d6460a"
   ],
   "txCount": 18
-}
-
+};
 var SCENARIO_TEXT = {
   'happy-path': {
     title: 'Happy path',
-    desc: 'Create → fund → reveal v2 context-bound bundle → the buyer verified bundle hash, context, and commitment before accepting.'
+    desc: 'Create → fund → reveal v3 salted-commitment bundle → accept. The demo script reports that it verified bundle hash, context, and commitment before accepting; that verification is self-reported by the script, not an independent attestation.'
   },
   'buyer-ghosting-auto-release': {
     title: 'Buyer ghosting — auto-release',
@@ -753,7 +832,7 @@ var SCENARIO_TEXT = {
   },
   'dispute-split-75-25': {
     title: 'Dispute — 75/25 split',
-    desc: 'The buyer verified the v2 bundle, disputed after reveal; the arbiter resolved the disputed escrow with a 75/25 split.'
+    desc: 'The buyer disputed after reveal (by then holding the plaintext — a dispute contests payment, not access); the arbiter resolved the disputed escrow with a 75/25 split. Any pre-dispute verification is self-reported by the demo script, not independently attested.'
   },
   'arbiter-disappears-timeout-split-50-50': {
     title: 'Arbiter disappears — 50/50 timeout split',
@@ -821,10 +900,10 @@ function renderProof(p, sourceNote) {
     });
     html += '</div>';
   }
-  if (p.commitment || p.bundleHash) {
+  if (p.sampleReportSha256 || p.bundleHash) {
     html += '<p class="source-note" style="margin-top:1rem">'
-      + (p.commitment ? 'Deliverable commitment <code>' + esc(truncate(p.commitment, 12, 8)) + '</code>' : '')
-      + (p.commitment && p.bundleHash ? ' · ' : '')
+      + (p.sampleReportSha256 ? 'Sample report SHA-256 (plaintext, not the salted commitment) <code>' + esc(truncate(p.sampleReportSha256, 12, 8)) + '</code>' : '')
+      + (p.sampleReportSha256 && p.bundleHash ? ' · ' : '')
       + (p.bundleHash ? 'sealed bundle hash <code>' + esc(truncate(p.bundleHash, 12, 8)) + '</code>' : '')
       + ' — hashes on-chain, content never.</p>';
   }

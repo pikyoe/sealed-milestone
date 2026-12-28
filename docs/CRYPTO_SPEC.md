@@ -14,9 +14,21 @@ limits are stated precisely, not implied.
 - Cipher: AES-256-GCM, 12-byte random IV (nonce), 16-byte tag.
   Fresh ephemeral key + fresh salt + fresh IV per bundle, so nonce
   reuse under one key does not occur in normal operation.
-- Commitment: `SHA-256(plaintext bytes)`, lowercase hex. No
+- Commitment (v3, current): salted, `SHA-256(salt || plaintext
+  bytes)`, lowercase hex, where `salt` is 32 random bytes carried
+  **inside the encrypted payload** — it is not a plaintext bundle
+  field and never goes on-chain, so only the buyer who opens the
+  bundle learns it, at reveal. Until then the seller must keep the
+  salt secret (and not lose it: without it the commitment cannot be
+  re-derived). Salting stops an observer dictionary-guessing a
+  predictable deliverable from the public commitment. This commitment
+  salt is distinct from the 16-byte HKDF salt above. No
   canonicalization of the deliverable itself — the exact bytes are the
-  deliverable. `termsHash` is likewise `SHA-256(terms bytes)`.
+  deliverable. `termsHash` is `SHA-256(terms bytes)`.
+- Commitment (v1/v2, legacy): unsalted `SHA-256(plaintext bytes)`.
+  Legacy bundles still open and verify, but a predictable deliverable
+  can be guessed from the public commitment; new escrows should use
+  v3.
 
 ## Bundle v1 (legacy, no context)
 
@@ -24,7 +36,7 @@ limits are stated precisely, not implied.
 - Fields: `v:1, alg, ephemeralPublicKey, salt, iv, tag, ciphertext,
   commitment, bundleHash` (binary fields base64).
 - Still accepted by `open()` for backward compatibility. New escrows
-  should use v2.
+  should use v3 (below).
 
 ## Bundle v2 (context-bound)
 
@@ -56,6 +68,17 @@ termsHash=<utf8-byte-length>:<lowercase hex>
   escrow A therefore cannot be replayed into escrow B, or to different
   parties, even though the same buyer key could decrypt it.
 
+## Bundle v3 (salted commitment)
+
+Same context binding as v2, with the salted commitment above: the
+32-byte commitment salt travels inside the encrypted payload alongside
+the plaintext, so opening the bundle yields both, and verification
+recomputes `SHA-256(salt || plaintext)` against the on-chain
+commitment. The salt is secret until reveal — publishing it early
+would defeat the salting — and the seller must retain it until the
+bundle is sealed. Legacy v1/v2 bundles (unsalted commitment) remain
+openable; see Verification for how each version is checked.
+
 ## bundleHash
 
 `SHA-256` of the canonical JSON of the bundle without `bundleHash`:
@@ -71,22 +94,37 @@ cannot check that — see below).
 1. `bundleHash` recomputes from the received bundle file and matches
    the hash anchored on-chain at reveal.
 2. Decrypt with the buyer seal private key; GCM tag must verify.
-3. `SHA-256(plaintext)` equals the on-chain `deliverable_hash`
-   commitment recorded before funding. **Never** verify against the
-   bundle's own claimed `commitment` field alone.
-4. For v2, context equals the on-chain escrow's id/parties/hashes.
+3. The commitment recomputes to the on-chain `deliverable_hash`
+   recorded before funding: `SHA-256(salt || plaintext)` for v3
+   (salt from inside the decrypted payload), `SHA-256(plaintext)` for
+   legacy v1/v2. **Never** verify against the bundle's own claimed
+   `commitment` field alone.
+4. For v2/v3, context equals the on-chain escrow's id/parties/hashes.
 
 `node src/cli.mjs verify …` performs 1–4 and writes nothing;
-`accept --bundle … --commitment …` refuses to send the accept
-transaction if any check fails. Any failure ⇒ dispute within the
-review window, do not accept.
+`accept --bundle …` refuses to send the accept transaction if any
+check fails. Both can read the escrow from chain via `--id`, so the
+commitment/context checked are the on-chain values rather than
+hand-copied ones. Any failure ⇒ dispute within the review window, do
+not accept. Note that by then the buyer already holds the plaintext:
+a dispute contests payment, it cannot un-deliver the content, and the
+on-chain reason hash is a commitment to a reason, not evidence. An
+arbiter judging the dispute needs the sealed bundle + the buyer's
+seal key, or plaintext + salt + commitment/terms, off-chain; if the
+arbiter never resolves within the dispute window, the fallback is a
+neutral 50/50 split. Arbiter consent is explicit at funding —
+`fund(expected_arbiter)` rejects a mismatch with the seller-proposed
+arbiter — but distinct addresses do not prove independence.
 
 ## What this does and does not prove
 
 - Confidentiality of contents: only the buyer key opens the bundle.
   Metadata (parties, amount, timing, hashes) is public on-chain.
-- Integrity: plaintext matching the pre-funding commitment cannot have
-  been swapped after funding.
+- Integrity: plaintext (with its salt, for v3) matching the
+  pre-funding commitment cannot have been swapped after funding.
+  Confidentiality of a *predictable* deliverable against guessing from
+  the public commitment holds only for salted v3, and only while the
+  salt stays secret until reveal.
 - **No sender authentication.** Plain ECDH to a public key means anyone
   who knows the buyer's seal public key can produce a well-formed
   bundle. A garbage bundle is detectable only by step 3 above. There is

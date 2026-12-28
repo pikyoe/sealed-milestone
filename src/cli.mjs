@@ -10,7 +10,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { SealedMilestoneClient, TESTNET, Keypair } from "./client.mjs";
 import {
   generateSealKeypair, seal, open, sha256hex, verifyBundleHash,
+  createCommitment,
 } from "./seal.mjs";
+import { assertBundleMatchesEscrow, describeEscrow } from "./verify.mjs";
 
 const [cmd, ...rest] = process.argv.slice(2);
 const flag = (name, dflt) => {
@@ -27,10 +29,12 @@ const kp = (env) => {
 };
 const now = () => Math.floor(Date.now() / 1000);
 
-// Public v2 context from flags. Any subset may be given; with none, seal
-// produces a legacy v1 bundle. For a real escrow pass all of:
+// Public context from flags for `seal`. For a real escrow pass all of:
 //   --escrow-id N --seller G... --buyer G... --terms-hash <hex>
-// (commitment is derived from the plaintext / --commitment.)
+//   --commitment <on-chain salted commitment>
+// with COMMITMENT_SALT in env (from `commit`). Verify/accept do NOT use
+// these flags anymore: they read the escrow from the chain via --id, so
+// a hand-typed commitment can no longer bless a garbage bundle.
 const contextFromFlags = () => {
   const ctx = {
     escrowId: flag("escrow-id"),
@@ -53,31 +57,55 @@ const loadBundle = () => {
   return bundle;
 };
 
-// Decrypt + commitment + context check. Throws (=> exit 1) on any failure.
-const verifyBundle = () => {
+// Chain-bound verification: read the escrow from the chain (--id),
+// compare bundle commitment/context/bundle_hash against it, then
+// decrypt and check the salted commitment. Throws (=> exit 1) on any
+// failure. Source account for the read simulation: --source, else the
+// buyer secret's public key.
+const verifyBundle = async () => {
   const bundle = loadBundle();
-  const commitment = flag("commitment");
-  if (!commitment) {
+  const id = flag("id");
+  if (id === undefined) {
     throw new Error(
-      "pass --commitment <on-chain deliverable hash>: verifying against "
-      + "the bundle's own claimed commitment proves nothing",
-    );
+      "pass --id <escrow id>: verification reads the escrow from the "
+      + "chain; a hand-typed --commitment proves nothing");
   }
   if (!process.env.BUYER_SEAL_PRIVATE_KEY) {
     throw new Error("set BUYER_SEAL_PRIVATE_KEY");
   }
-  const pt = open(bundle, process.env.BUYER_SEAL_PRIVATE_KEY, commitment,
-    contextFromFlags());
-  return { bundle, pt };
+  const source = flag("source")
+    ?? (process.env.BUYER_SECRET ? kp("BUYER_SECRET").publicKey() : null);
+  if (!source) throw new Error("pass --source G... (any funded account) or set BUYER_SECRET");
+  const escrow = await client().get(source, id);
+  const context = assertBundleMatchesEscrow(bundle, escrow, id);
+  const pt = open(bundle, process.env.BUYER_SEAL_PRIVATE_KEY,
+    context.commitment, context);
+  return { bundle, pt, escrow, context };
 };
 
 const commands = {
   "seal-keygen"() {
     console.log(JSON.stringify(generateSealKeypair(), null, 2));
   },
+  // Seller step 1, before create: fresh salt + salted commitment.
+  // Prints the commitment (public, goes on-chain) and writes the salt
+  // to a seller-private file. Keep the salt secret until reveal.
+  commit() {
+    const plaintext = readFileSync(flag("file"));
+    const { commitment, salt } = createCommitment(plaintext);
+    const out = flag("out", "commitment.json");
+    writeFileSync(out, JSON.stringify({ commitment, salt }, null, 2),
+      { mode: 0o600 });
+    console.log(
+      `commitment ${commitment}\n`
+      + `salt written to ${out} (mode 600) — keep secret until reveal; `
+      + `seal with COMMITMENT_SALT from that file`,
+    );
+  },
   seal() {
     const plaintext = readFileSync(flag("file"));
-    const bundle = seal(plaintext, flag("buyer-seal-pubkey"), contextFromFlags());
+    const bundle = seal(plaintext, flag("buyer-seal-pubkey"), contextFromFlags(),
+      { commitmentSalt: process.env.COMMITMENT_SALT });
     writeFileSync(flag("out", "bundle.json"), JSON.stringify(bundle, null, 2));
     console.log(
       `bundle v${bundle.v}\ncommitment ${bundle.commitment}\n`
@@ -86,17 +114,17 @@ const commands = {
   },
   // Buyer verify-before-accept: decrypts and checks commitment + context,
   // writes nothing. Exit 0 = safe to accept; exit 1 = dispute, don't accept.
-  verify() {
-    const { bundle, pt } = verifyBundle();
+  async verify() {
+    const { bundle, pt, context } = await verifyBundle();
     console.log(
-      `VERIFIED bundle v${bundle.v}: plaintext (${pt.length} bytes) hashes `
-      + `to the commitment; bundleHash ${bundle.bundleHash} intact`
-      + (bundle.context
-        ? `; context ${JSON.stringify(bundle.context)}` : "; no context (v1)"),
+      `VERIFIED bundle v${bundle.v} against chain escrow #${flag("id")}: `
+      + `plaintext (${pt.length} bytes) matches the salted commitment; `
+      + `bundleHash ${bundle.bundleHash} equals the anchored bundle_hash; `
+      + `context ${JSON.stringify(context)}`,
     );
   },
-  open() {
-    const { pt } = verifyBundle();
+  async open() {
+    const { pt } = await verifyBundle();
     writeFileSync(flag("out", "deliverable.out"), pt);
     console.log(`verified against commitment, wrote ${pt.length} bytes`);
   },
@@ -117,21 +145,49 @@ const commands = {
     });
     console.log(`escrow id ${r.value} tx ${r.hash}`);
   },
-  async fund() { console.log(await client().fund(kp("BUYER_SECRET"), flag("id"))); },
+  // Buyer consent: show the escrow (arbiter + windows first), require
+  // --expected-arbiter naming the arbiter the buyer accepts. The
+  // contract enforces the match; this CLI refuses to even send a fund
+  // the buyer has not explicitly consented to.
+  async fund() {
+    const buyer = kp("BUYER_SECRET");
+    const id = flag("id");
+    const escrow = await client().get(buyer.publicKey(), id);
+    console.log(describeEscrow(escrow, id));
+    const expected = flag("expected-arbiter");
+    if (!expected) {
+      throw new Error(
+        "pass --expected-arbiter G... naming the arbiter you accept "
+        + `(escrow names ${escrow.arbiter}); funding is your consent`);
+    }
+    if (expected !== escrow.arbiter) {
+      throw new Error(
+        `arbiter mismatch: you expected ${expected}, escrow names `
+        + `${escrow.arbiter}. Not funding.`);
+    }
+    console.log(await client().fund(buyer, id, expected));
+  },
   async reveal() {
     const bundle = loadBundle();
-    console.log(await client().reveal(kp("SELLER_SECRET"), flag("id"), bundle.bundleHash));
+    const seller = kp("SELLER_SECRET");
+    const id = flag("id");
+    // Refuse to anchor a bundle that does not match this escrow's
+    // commitment/parties/terms — catching seller-side mistakes before
+    // they become an on-chain dispute.
+    const escrow = await client().get(seller.publicKey(), id);
+    assertBundleMatchesEscrow(bundle, escrow, id, { requireAnchored: false });
+    console.log(await client().reveal(seller, id, bundle.bundleHash));
   },
   async accept() {
     // With --bundle, verification runs first and a failure aborts before
     // any transaction is sent. Without it, accept is unguarded (legacy).
     if (flag("bundle")) {
-      const { pt } = verifyBundle();
+      const { pt } = await verifyBundle();
       console.log(`verified bundle (${pt.length} bytes) before accept`);
     } else {
       console.error(
-        "WARNING: accepting without --bundle verification. The contract "
-        + "cannot check the deliverable; only you can, before accept.",
+        "WARNING: accepting without --bundle chain verification. The "
+        + "contract cannot check the deliverable; only you can.",
       );
     }
     console.log(await client().accept(kp("BUYER_SECRET"), flag("id")));

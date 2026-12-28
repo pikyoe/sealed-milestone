@@ -10,8 +10,13 @@ explicit arbitration authority** — not "trustless", not "private".
 - Funds move only through the contract's state transitions; there is
   **no admin key over non-disputed funds**, and the deployer has no
   privileged path.
-- A deliverable whose SHA-256 matches the pre-funding commitment is the
-  committed bytes; it cannot be swapped after funding.
+- A deliverable matching the pre-funding commitment is the committed
+  bytes; it cannot be swapped after funding. The current (v3)
+  commitment is salted — `SHA-256(salt || plaintext)` with a 32-byte
+  salt carried inside the encrypted payload — so the public commitment
+  alone does not let an observer dictionary-guess a predictable
+  deliverable. Legacy v1/v2 commitments were unsalted
+  (`SHA-256(plaintext)`) and remain openable, with that guessing risk.
 - Bundle contents are confidential to the buyer seal key; metadata
   (parties, amount, timing, hashes, dispute activity) is public.
 - Silence has a predetermined outcome on every path, including a
@@ -43,11 +48,13 @@ explicit arbitration authority** — not "trustless", not "private".
 | Seller reveals garbage ciphertext ("garbage reveal") | Contract marks `Revealed` — it cannot tell. Buyer `verify` fails the commitment check ⇒ dispute within the review window; arbiter splits, or the 50/50 fallback applies. A buyer who never verifies and lets the window lapse pays for garbage |
 | Seller swaps deliverable after funding | Plaintext won't hash to the pre-funding commitment; detected at verify |
 | Bundle replayed into another escrow/parties | v2 context (escrow id, parties, hashes) is bound into HKDF info + GCM AAD; context mismatch or tampering fails decryption (tested). v1 bundles have no such binding |
-| Buyer disputes in bad faith / griefing | Dispute is free to file; cost is locking the funds and facing the arbiter. `reason_hash` is stored on-chain — it commits to a reason, it does not prove the reason true. Evidence exchange with the arbiter is off-chain and unspecified |
+| Buyer disputes in bad faith / griefing | Dispute is free to file; cost is locking the funds and facing the arbiter. By dispute time the buyer already holds the plaintext (they opened the bundle to decide) — a dispute decides *payment*, it cannot un-deliver content, and a bad-faith buyer keeps the work whatever the split. `reason_hash` is stored on-chain — it commits to a reason, it is not evidence and does not prove the reason true. The arbiter needs real evidence off-chain (next row) |
 | Arbiter abuses power | Arbiter can split a *disputed* escrow arbitrarily (0–10000 bps). It cannot touch undisputed funds, create escrows, or change terms. There is no appeal |
-| Arbiter colludes with one side | Possible; the split will favor that side. Mitigation is social: the arbiter is named at creation, before funding, and the buyer funds only if they accept that arbiter. Distinct seller/buyer/arbiter addresses are enforced; identity is not |
+| Arbiter colludes with one side | Possible; the split will favor that side. Mitigation is consent, not identity: the seller proposes the arbiter at creation and the buyer explicitly consents at funding — `fund(expected_arbiter)` rejects a mismatch with the stored arbiter, so the arbiter cannot be swapped between creation and funding. Distinct seller/buyer/arbiter addresses are enforced, but a distinct address does not prove independence: one person can control several addresses |
 | Arbiter disappears | **Liveness fallback:** if a dispute is unresolved `dispute_window` after filing (CLI default 14 days), anyone may `claim_timeout` for a neutral 50/50 split (seller floor half, buyer remainder). Funds cannot lock forever. Trade-off: a bad-faith dispute plus a vanished arbiter still recovers half for the buyer |
-| Who sets the arbiter | The seller, at `create`. It is fixed for the escrow's life; there is no replacement path. Buyer consent is expressed by funding |
+| Who sets the arbiter | The seller proposes it at `create`; it is fixed for the escrow's life with no replacement path. The buyer consents explicitly at funding by naming `expected_arbiter` — funding reverts if it differs from the stored arbiter, so consent is to a specific arbiter, not to whatever the escrow happens to contain |
+| What evidence can an arbiter actually check | Off-chain only; the contract stores hashes, not evidence, and the reason hash is not proof. To judge, the arbiter needs either the sealed bundle plus the buyer's seal key (open it and check the plaintext against the commitment/terms), or the plaintext + commitment salt + the on-chain commitment/terms directly. Handing over a seal key exposes that buyer's bundles, so the plaintext+salt route is preferable when only one deliverable is in question |
+| Commitment dictionary-guessing | v3 salted commitment (above) blocks guessing from the public hash while the salt stays secret inside the encrypted payload; the seller must keep the salt until reveal. Legacy v1/v2 unsalted commitments do not have this protection |
 | Bundle intercepted in transit | X25519 ephemeral ECDH + HKDF-SHA256 + AES-256-GCM; only the buyer key opens it |
 | Buyer seal key substituted | Seal keys are exchanged out of band and not registered on-chain. A substituted key redirects the deliverable — exchange keys over an authenticated channel |
 | Buyer seal key lost/compromised | Lost: bundles unrecoverable, funds follow dispute/timeout paths. Compromised: that buyer's bundles are exposed (retroactively, if ciphertexts were stored publicly); funds are not directly at risk |
@@ -56,6 +63,26 @@ explicit arbitration authority** — not "trustless", not "private".
 | Rounding in splits | Integer bps math, remainder to buyer; 50/50 fallback remainder to buyer; conservation tested |
 | Archived state | Persistent TTL extended ~60 days on every write. Escrows with deadlines beyond that horizon are out of scope |
 | Deadline races | Deadlines are strict: actions are allowed *at* the deadline second; timeouts unlock one second after. After the review deadline, `accept` and `claim_timeout` race — first transaction wins, both pay the seller |
+
+## Dispute design, stated plainly
+
+- A dispute can only be filed after reveal, so **the buyer already
+  holds the plaintext** when they dispute. Disputing cannot claw back
+  the content; it only contests payment. Sellers should price that in:
+  the protection is that funds were locked before reveal, not that a
+  disputing buyer can be made to un-see the work.
+- The on-chain `reason_hash` commits the buyer to a stated reason. It
+  is **not evidence** and proves nothing about the deliverable.
+- Evidence is off-chain: the arbiter needs the sealed bundle + the
+  buyer's seal key, or plaintext + salt + commitment/terms, to check
+  what was actually delivered against what was committed and agreed.
+- If the arbiter never resolves within `dispute_window`, anyone may
+  `claim_timeout` for a neutral **50/50 split** — including when the
+  dispute was filed in bad faith. That is the deliberate price of
+  guaranteeing funds can never lock forever.
+- Arbiter consent is explicit: seller proposes at `create`, buyer
+  names `expected_arbiter` at `fund`, mismatch reverts. Distinct
+  addresses are enforced; independence is not provable on-chain.
 
 ## Bundle transport interface
 

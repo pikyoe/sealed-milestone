@@ -1,57 +1,85 @@
-# Riset Stellar Hacks: Full Orbit (17 Des 2026)
+# Research notes — SealedMilestone
 
-Deadline 29 Des 2026 20:00 UTC. Pool $10k XLM top-10. Scoring: working 30,
-innovation 25, market fit 25, code quality 20. Tema bebas, "connect two
-tracks from the mixtape" disarankan resmi.
+Background research behind the design, kept as a public summary of the
+problem space and the choices it led to.
 
-## 2026 mixtape (resmi)
-- x402 + MPP agent payments live mainnet; Stellar CLI agent commands.
-- ZK: Noir/RISC Zero verifiers, Confidential Tokens, Private Payments preview.
-- Smart-account delegated auth, passkeys, OpenZeppelin Contracts v0.8.
-- RWA >$5B, Axelar/CCTP/LayerZero, new stablecoins.
-Sumber: https://www.risein.com/programs/stellar-hacks-full-orbit
-https://developers.stellar.org/docs/build/agentic-payments/x402
-https://developers.stellar.org/docs/build/agentic-payments/mpp
+## The problem space
 
-## Pemenang / pola menang sebelumnya
-- PayZoll (AI payroll), StellarFinance, Soroban-to-MCP + Policy Signers
-  (Build Better). https://hidorahacks.medium.com/stellar-build-better-hackathon-winners-and-highlights-85a83f0f1002
-- Olio: private USDC freelancer, juara Payments APAC.
-- Sub Rosa: sealed bids/proposals Soroban+Drand, juara Istanbul, kini infra
-  mainnet. https://github.com/karagozemin/Sub-Rosa
-- Pacta: escrow medical tourism, juara scale Istanbul.
-Pola: masalah nyata spesifik + demo jalan + teknologi khas Stellar, bukan
-clone generik.
+Confidential digital work — security reports, audits, research,
+datasets, agent deliverables — has a two-sided trust problem. The buyer
+can copy the deliverable and refuse to pay, or ghost after triage asks
+for the full report. The seller will not show the work before payment
+is guaranteed. Neither side can safely move first, so deals stall or
+run on reputation and hope.
 
-## Kompetitor langsung yang sudah ada (jangan duplikasi)
-- Stellar Policy Pay: vault policy x402, entry Full Orbit berjalan.
-  https://github.com/Stellar-Policy-Pay/frontend
-- Pactwright: escrow pembelian agent x402 + verifier verdict.
-  https://pactwright.github.io/docs/
-- KirimLink: payment link freelancer Indonesia, entry Full Orbit.
-- Scout/NafuSec/sdkt: scanner Soroban matang (29-34 detector).
-- Receptum/Soroban Forge/Trustless Work: escrow generik.
+Per-request payment rails (the x402 / MPP family of agent-payment
+protocols on Stellar) solve *paying*. They do not solve paying for
+something the buyer must not see first: the payment and the reveal
+need to be bound together, with a predetermined outcome if either
+side goes silent. That gap is what SealedMilestone targets — a
+negotiated, one-to-one sale of a confidential deliverable, with
+acknowledgement deadlines modelled on bug-bounty triage.
 
-## Perbandingan ide (estimasi)
-| Ide | W30 | I25 | M25 | C20 | Total |
-|---|---:|---:|---:|---:|---:|
-| Sealed deliverable escrow (commit-reveal laporan/rahasia) | 26 | 22 | 23 | 17 | 88 |
-| x402 invoice/usage billing | 27 | 17 | 21 | 17 | 82 |
-| Escrow agent generik | 26 | 16 | 22 | 17 | 81 |
-| Soroban security scanner | 24 | 15 | 18 | 18 | 75 |
-| Payment link | 28 | 10 | 20 | 16 | 74 |
-| Reputation attestation | 25 | 14 | 19 | 16 | 74 |
-| Remittance ID | 20 | 11 | 21 | 14 | 66 |
+## Why Stellar / Soroban
 
-## Pilihan: SealedMilestone
-Escrow Soroban untuk deliverable rahasia (laporan keamanan, audit, riset,
-dataset, kerja agent): seller commit hash + enkripsi ke buyer, buyer fund
-USDC/XLM, seller reveal, buyer accept/dispute, auto-release saat buyer
-ghosting, auto-refund saat seller tidak reveal, arbiter split. Receipt
-reputasi sebagai output.
-Diferensiasi: Pactwright = pembelian API agent + verifier; Sub Rosa =
-sealed bidding/proposal kompetitif; SealedMilestone = penjualan deliverable
-rahasia 1-ke-1 dengan ack deadline triage gaya bug bounty.
-Pitch: "x402 membuat agent bisa membayar; SealedMilestone membuat researcher
-dan agent berani menyerahkan pekerjaan bernilai sebelum pembayaran bisa
-dicuri atau ditahan tanpa batas."
+- Encryption provides confidentiality; Soroban provides settlement
+  enforcement. Stellar itself does not make anything private, and the
+  design does not claim otherwise: bundle contents are sealed
+  off-chain, metadata (parties, amount, timing, hashes) is public.
+- SEP-41 gives one `transfer` interface for asset-denominated escrow.
+  The contract is SEP-41-compatible by design and demonstrated with
+  native XLM on testnet only; other assets are untested.
+- `require_auth` gives clean per-role authorization (seller, buyer,
+  arbiter), and there is no admin key over non-disputed funds.
+- Fast finality and low fees suit small milestones; exact mainnet
+  costs have not been profiled, so no fee figure is claimed.
+
+References:
+
+- https://www.risein.com/programs/stellar-hacks-full-orbit
+- https://developers.stellar.org/docs/build/agentic-payments/x402
+- https://developers.stellar.org/docs/build/agentic-payments/mpp
+
+## Design choices the research led to
+
+- **Commit before funding.** The seller records a hash commitment to
+  the deliverable and to the terms before the buyer locks funds, so
+  neither can be swapped or rewritten afterwards. The current (v3)
+  commitment is salted — `SHA-256(salt || plaintext)`, 32-byte salt
+  inside the encrypted payload — so a predictable deliverable cannot
+  be dictionary-guessed from the public commitment. Legacy v1/v2
+  bundles used an unsalted commitment and remain openable.
+- **Sealed reveal.** The deliverable travels as a bundle encrypted to
+  the buyer only (X25519 + HKDF-SHA256 + AES-256-GCM); v2+ bundles
+  bind escrow/parties/hashes into the KDF and AEAD so they cannot be
+  replayed into another escrow. Only the bundle hash is anchored
+  on-chain.
+- **Silence settles.** Buyer ghosting past the review deadline pays
+  the seller; seller non-reveal refunds the buyer; an arbiter who
+  never resolves a dispute triggers a neutral 50/50 split. Timeout
+  execution is permissionless, but the beneficiary is fixed by state,
+  never the caller — funds cannot lock forever, and no party needs to
+  be online to be paid what a deadline already decided.
+- **Explicit, boxed-in arbitration.** The seller proposes the arbiter
+  at creation; the buyer explicitly consents at funding via
+  `fund(expected_arbiter)`, which rejects a mismatch. The arbiter can
+  only split an already-disputed escrow. Distinct addresses do not
+  prove independence, and by dispute time the buyer already holds the
+  plaintext — arbitration decides payment, not access. The stored
+  reason hash is a commitment to a reason, not evidence; an arbiter
+  needs the bundle plus the buyer's seal key, or plaintext + salt +
+  commitment/terms, exchanged off-chain.
+- **Honest limits.** Unaudited, testnet-only, no sender
+  authentication, bundle transport is an off-chain interface (hash
+  anchored, receipt not proven), and the contract cannot judge
+  quality or verify a bundle decrypts to the commitment — that check
+  is the buyer's, before accepting.
+
+## Positioning
+
+SealedMilestone is deliberately narrow: one seller, one buyer, one
+confidential deliverable, one escrow. It is not a marketplace, not a
+per-request payment rail, and not a privacy system. The pitch in one
+line: per-request payments let agents pay; SealedMilestone lets a
+researcher or agent hand over valuable work before payment can be
+stolen or withheld indefinitely.
