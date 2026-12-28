@@ -87,6 +87,15 @@ pub enum Error {
 }
 
 const DAY_IN_LEDGERS: u32 = 17_280;
+/// Window bounds (seconds). MIN is a demo floor: the testnet proof uses
+/// 25s windows; real deployments should raise this to hours/days.
+/// MAX bounds every deadline computation so now + window can never
+/// overflow (audit 2026-12-28: dispute_window = u64::MAX made dispute()
+/// panic on overflow, disabling disputes and paying the seller).
+pub const MIN_WINDOW: u64 = 20;
+pub const MAX_WINDOW: u64 = 30 * 86_400;
+/// fund/reveal deadlines may be at most this far in the future.
+pub const MAX_DEADLINE_HORIZON: u64 = 90 * 86_400;
 
 fn load(env: &Env, id: u64) -> Result<Escrow, Error> {
     env.storage()
@@ -98,10 +107,14 @@ fn load(env: &Env, id: u64) -> Result<Escrow, Error> {
 fn save(env: &Env, id: u64, escrow: &Escrow) {
     let key = DataKey::Escrow(id);
     env.storage().persistent().set(&key, escrow);
-    // Keep escrow state alive well past any sane deadline (~60 days).
-    env.storage()
-        .persistent()
-        .extend_ttl(&key, DAY_IN_LEDGERS, 60 * DAY_IN_LEDGERS);
+    // Keep escrow state alive ~60 days. extend_ttl(threshold, extend_to)
+    // only extends when remaining TTL < threshold, so the threshold must
+    // sit near the target or a fresh entry keeps its short default TTL.
+    env.storage().persistent().extend_ttl(
+        &key,
+        59 * DAY_IN_LEDGERS,
+        60 * DAY_IN_LEDGERS,
+    );
 }
 
 fn pay(env: &Env, escrow: &Escrow, to: &Address, amount: i128) {
@@ -158,14 +171,20 @@ impl SealedMilestone {
             return Err(Error::InvalidAmount);
         }
         let now = env.ledger().timestamp();
-        if fund_deadline <= now || reveal_deadline <= fund_deadline || review_window == 0 || dispute_window == 0 {
+        let window_ok = |w: u64| (MIN_WINDOW..=MAX_WINDOW).contains(&w);
+        if fund_deadline <= now
+            || reveal_deadline <= fund_deadline
+            || reveal_deadline > now.saturating_add(MAX_DEADLINE_HORIZON)
+            || !window_ok(review_window)
+            || !window_ok(dispute_window)
+        {
             return Err(Error::InvalidDeadlines);
         }
         let id: u64 = env.storage().instance().get(&DataKey::NextId).unwrap_or(0);
         env.storage().instance().set(&DataKey::NextId, &(id + 1));
         env.storage()
             .instance()
-            .extend_ttl(DAY_IN_LEDGERS, 60 * DAY_IN_LEDGERS);
+            .extend_ttl(59 * DAY_IN_LEDGERS, 60 * DAY_IN_LEDGERS);
         let escrow = Escrow {
             buyer,
             seller,
@@ -240,7 +259,7 @@ impl SealedMilestone {
             return Err(Error::DeadlinePassed);
         }
         escrow.bundle_hash = bundle_hash;
-        escrow.review_deadline = now + escrow.review_window;
+        escrow.review_deadline = now.saturating_add(escrow.review_window);
         escrow.status = Status::Revealed;
         save(&env, id, &escrow);
         emit(&env, id, &escrow);
@@ -274,7 +293,7 @@ impl SealedMilestone {
             return Err(Error::DeadlinePassed);
         }
         escrow.reason_hash = reason_hash;
-        escrow.dispute_deadline = now + escrow.dispute_window;
+        escrow.dispute_deadline = now.saturating_add(escrow.dispute_window);
         escrow.status = Status::Disputed;
         save(&env, id, &escrow);
         emit(&env, id, &escrow);
