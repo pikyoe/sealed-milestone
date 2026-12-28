@@ -386,3 +386,50 @@ fn deadline_boundaries_are_strictly_after() {
     f2.advance(1);
     assert_eq!(f2.client.claim_timeout(&id2), Status::Released);
 }
+
+#[test]
+fn unbounded_windows_are_rejected() {
+    // Regression (audit 2026-12-28): dispute_window = u64::MAX used to pass
+    // create, then now + dispute_window overflowed in dispute(), so every
+    // dispute panicked and claim_timeout paid the seller in full.
+    let f = setup();
+    let h = BytesN::from_array(&f.env, &[7u8; 32]);
+    for (review, dispute) in [
+        (3_600, u64::MAX),        // overflow exploit
+        (u64::MAX, 7_200),        // same via review window
+        (1, 7_200),               // review window too small to inspect
+        (3_600, 1),               // dispute window forces instant 50/50
+        (19, 7_200),              // below MIN_WINDOW (20s demo floor)
+        (3_600, 30 * 86_400 + 1), // above MAX_WINDOW (30 days)
+    ] {
+        assert_eq!(
+            f.client.try_create(
+                &f.seller, &f.buyer, &f.arbiter, &f.token_id, &100, &h, &h,
+                &1_003_600, &1_086_400, &review, &dispute,
+            ),
+            Err(Ok(Error::InvalidDeadlines)),
+            "review={review} dispute={dispute} must be rejected"
+        );
+    }
+    // Boundary values the demo relies on (25s) and the max must pass.
+    for (review, dispute) in [(25, 25), (20, 30 * 86_400)] {
+        assert!(f.client.try_create(
+            &f.seller, &f.buyer, &f.arbiter, &f.token_id, &100, &h, &h,
+            &1_003_600, &1_086_400, &review, &dispute,
+        ).is_ok());
+    }
+}
+
+#[test]
+fn far_future_deadlines_are_rejected() {
+    let f = setup();
+    let h = BytesN::from_array(&f.env, &[7u8; 32]);
+    // reveal_deadline beyond the 90-day horizon (created at 1_000_000).
+    assert_eq!(
+        f.client.try_create(
+            &f.seller, &f.buyer, &f.arbiter, &f.token_id, &100, &h, &h,
+            &1_003_600, &(1_000_000 + 90 * 86_400 + 1), &3_600, &7_200,
+        ),
+        Err(Ok(Error::InvalidDeadlines))
+    );
+}
